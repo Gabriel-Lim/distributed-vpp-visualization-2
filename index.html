@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>BYOC — A Distributed Virtual Power Plant · DayOne × Blue Whale Energy</title>
+<title>Distributed Virtual Power Plant · DayOne × Blue Whale Energy</title>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -176,7 +176,7 @@
 <div id="app"></div>
 
 <div id="titleBlock" class="nosel">
-  <h1>Bring-Your-Own-Capacity — <b>a Distributed Virtual Power Plant</b></h1>
+  <h1><b>Distributed Virtual Power Plant</b></h1>
   <div class="sub">DayOne · 21 Jalan Buroh × Blue Whale Energy · Jurong Pier 230&thinsp;kV load zone</div>
   <span id="badge">ILLUSTRATIVE · NORMALISED · NOT TO SCALE (NDA)</span>
 </div>
@@ -1275,23 +1275,23 @@ buildTimeline();
 
 // ============================== NARRATION & STATUS ==============================
 const NARR = [
-  [1.0, 5.9, 'Overnight trough — the fleet refills, capped so relief can never manufacture a new peak.'],
-  [6.2, 9.2, 'Morning. The zone wakes; the substation carries it all with room to spare.'],
-  [9.5, 14.8, 'A long, calm day. The constraint exists for only ~1% of the year’s hours — none of them now.'],
-  [15.0, 15.9, 'Day-ahead forecast says tonight binds. The fleet arms itself — no operator feed required.'],
-  [16.0, 20.2, 'The binding window. A megawatt discharged anywhere behind Jurong Pier counts exactly like a megawatt DayOne doesn’t draw.'],
-  [20.3, 22.3, 'Stand-down. The zone exhales — a few tense hours, then calm again.'],
-  [22.4, 24.0, 'Night. The data centre hums on, flat and steady, well inside the envelope.'],
-  [0.0, 0.99, 'Night. The data centre hums on, flat and steady, well inside the envelope.']
+  [1.0, 5.9, 'Overnight, demand is low and the batteries top up for the next evening. Charging is kept gentle on purpose, so it never turns into a spike of its own.'],
+  [6.2, 9.2, 'Morning. The zone wakes up and demand rises, but there’s still plenty of headroom. The batteries stay idle.'],
+  [9.5, 14.8, 'A long, calm stretch. The substation only runs tight about 1% of the year — and right now there’s plenty of room to spare.'],
+  [15.0, 15.9, 'The day-ahead forecast says tonight will be tight. The fleet reads that from public data and arms itself — nobody has to flip a switch.'],
+  [16.0, 20.2, 'This is the tight window — the substation is right at its safe limit. A megawatt from any battery behind it helps exactly as much as DayOne drawing one less.'],
+  [20.3, 22.3, 'The peak is behind us now. A few tense hours, and the fleet can stand down.'],
+  [22.4, 24.0, 'Night. The data centre runs around the clock, flat and steady. There’s loads of room now, so it’s an easy stretch.'],
+  [0.0, 0.99, 'Night. The data centre runs around the clock, flat and steady. There’s loads of room now, so it’s an easy stretch.']
 ];
-const TRIP_NARR = 'Transformer lost — and the zone rides through, because the fleet already holds it inside N-1.';
+const TRIP_NARR = 'A transformer just failed. The zone keeps running anyway — the fleet is already holding the load low enough for a single transformer to carry it all.';
 const narrEl = document.getElementById('narration');
 let curNarr = '';
 function setNarration(t, s){
   let txt = '';
   if (noVpp) txt = s.trim > .05
-    ? 'Without the fleet, the limiter cuts DayOne back — twenty megawatts awarded, half of it stranded by five evening hours.'
-    : 'Counterfactual: no distributed fleet. DayOne alone behind the constraint, conditional-firm, no relief.';
+    ? 'No fleet in this version. When demand peaks, a hardware limiter simply throttles DayOne. Promised 20 megawatts, but half is stuck — lost to about five tight hours each evening.'
+    : 'This is the no-fleet version. It’s just DayOne stuck behind the same bottleneck, with no batteries to lean on.';
   else if (s.inTrip) txt = TRIP_NARR;
   else for (const [a, b, str] of NARR) if (t >= a && t <= b){ txt = str; break; }
   if (txt !== curNarr){
