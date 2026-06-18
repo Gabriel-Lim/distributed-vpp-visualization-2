@@ -1,0 +1,1755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>BYOC — A Distributed Virtual Power Plant · DayOne × Blue Whale Energy</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root{
+    --bg:#070b12; --ink:#0e1420; --text:#e9eef7; --dim:#97a0b4; --faint:#5b6478;
+    --amber:#ffb259; --cyan:#52dbef; --red:#ff5a70; --white:#f4f7ff;
+    --card:rgba(9,13,22,.62); --edge:rgba(255,255,255,.09);
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
+    --sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    --serif:Georgia,"Times New Roman",serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);
+    font-family:var(--sans);font-size:13px;-webkit-font-smoothing:antialiased}
+  #app{position:fixed;inset:0}
+  canvas{display:block}
+  .nosel{user-select:none;-webkit-user-select:none}
+
+  /* ---------- overlay chrome ---------- */
+  .card{background:var(--card);border:1px solid var(--edge);border-radius:14px;
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    box-shadow:0 8px 30px rgba(0,0,0,.35)}
+  #titleBlock{position:fixed;top:16px;left:18px;z-index:20;pointer-events:none;max-width:440px;
+    padding:10px 14px 11px;border-radius:14px;background:rgba(7,11,18,.42);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.05)}
+  #titleBlock h1{font-size:19px;font-weight:650;letter-spacing:.2px;line-height:1.2}
+  #titleBlock h1 b{color:var(--cyan);font-weight:650}
+  #titleBlock .sub{margin-top:4px;color:var(--dim);font-size:12px;letter-spacing:.2px}
+  #badge{display:inline-block;margin-top:8px;padding:3px 9px;border-radius:999px;
+    font-family:var(--mono);font-size:9.5px;letter-spacing:1.1px;color:#ffd9a0;
+    border:1px solid rgba(255,178,89,.35);background:rgba(255,178,89,.07)}
+
+  #statusWrap{position:fixed;top:18px;right:20px;z-index:20;text-align:right;pointer-events:none}
+  #clock{font-family:var(--mono);font-size:30px;font-weight:500;letter-spacing:1px;line-height:1}
+  #dayType{color:var(--dim);font-size:11px;margin-top:3px;letter-spacing:.4px}
+  #statusChip{display:inline-flex;align-items:center;gap:7px;margin-top:9px;padding:5px 12px;
+    border-radius:999px;font-size:11.5px;font-weight:600;letter-spacing:.6px;
+    border:1px solid var(--edge);background:var(--card);backdrop-filter:blur(10px)}
+  #statusChip .dot{width:7px;height:7px;border-radius:50%;background:var(--white)}
+  #headroom{margin-top:7px;font-family:var(--mono);font-size:11px;color:var(--dim)}
+  #aboutBtn{position:fixed;top:18px;right:20px;display:none}
+
+  /* narration */
+  #narration{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:18;
+    max-width:640px;text-align:center;pointer-events:none;
+    font-family:var(--serif);font-style:italic;font-size:14.5px;color:#cdd6e8;
+    text-shadow:0 1px 10px rgba(0,0,0,.8);opacity:0;transition:opacity 1.2s}
+
+  /* ---------- bottom bar ---------- */
+  #bottomBar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:22;
+    width:min(860px,calc(100vw - 32px));padding:10px 14px 12px}
+  #controlsRow{display:flex;align-items:center;gap:10px;margin-bottom:9px}
+  .btn{cursor:pointer;border:1px solid var(--edge);background:rgba(255,255,255,.045);
+    color:var(--text);border-radius:9px;padding:5px 11px;font-size:11.5px;font-family:var(--sans);
+    letter-spacing:.3px;transition:background .15s,border-color .15s;white-space:nowrap}
+  .btn:hover{background:rgba(255,255,255,.1)}
+  .btn.primary{min-width:34px;text-align:center}
+  .btn.active{border-color:var(--cyan);color:var(--cyan);background:rgba(82,219,239,.08)}
+  .btn.trip{border-color:rgba(255,90,112,.45);color:#ffaab6}
+  .btn.trip:hover{background:rgba(255,90,112,.12)}
+  .btn.trip.active{border-color:var(--red);color:var(--red);background:rgba(255,90,112,.14)}
+  .btn.cf-on{border-color:rgba(255,90,112,.6);color:#ffaab6;background:rgba(255,90,112,.1)}
+  #presets{display:flex;gap:6px;margin-left:auto}
+  #speedBtn{font-family:var(--mono)}
+  #timelineWrap{position:relative;height:34px;cursor:pointer}
+  #timeline{position:absolute;inset:0}
+  #tlCursor{position:absolute;top:0;bottom:0;width:0;border-left:1.5px solid var(--white);
+    box-shadow:0 0 8px rgba(244,247,255,.8);pointer-events:none}
+  #tlCursor::after{content:"";position:absolute;top:-3px;left:-4px;width:7px;height:7px;
+    border-radius:50%;background:var(--white)}
+
+  /* ---------- left chart card ---------- */
+  #chartCard{position:fixed;left:20px;bottom:16px;z-index:21;width:330px;padding:12px 14px 10px}
+  #chartCard h3{font-size:10.5px;letter-spacing:1.3px;color:var(--dim);font-weight:600;margin-bottom:2px}
+  #chartCard .hint{font-size:10px;color:var(--faint);margin-top:5px;line-height:1.45}
+  #chartLegend{display:flex;gap:12px;margin-top:6px;font-size:9.5px;color:var(--dim);flex-wrap:wrap}
+  #chartLegend span{display:inline-flex;align-items:center;gap:5px}
+  #chartLegend i{width:14px;height:0;border-top:2px solid;display:inline-block}
+
+  /* ---------- right fleet card ---------- */
+  #fleetCard{position:fixed;right:20px;bottom:16px;z-index:21;width:252px;padding:13px 15px 11px}
+  #fleetCard h3{font-size:10.5px;letter-spacing:1.3px;color:var(--dim);font-weight:600}
+  #fleetPow{font-family:var(--mono);font-size:26px;margin-top:6px;line-height:1}
+  #fleetPow small{font-size:12px;color:var(--dim);letter-spacing:.5px}
+  #fleetMode{font-size:10.5px;margin-top:3px;letter-spacing:.4px;color:var(--dim);height:14px}
+  #socRow{margin-top:10px}
+  #socLabel{display:flex;justify-content:space-between;font-size:10px;color:var(--dim);
+    font-family:var(--mono);margin-bottom:4px}
+  #socBar{height:7px;border-radius:5px;background:rgba(255,255,255,.07);overflow:hidden}
+  #socFill{height:100%;width:80%;border-radius:5px;background:linear-gradient(90deg,#2a8fa3,var(--cyan));
+    transition:width .3s}
+  #fleetFoot{margin-top:10px;padding-top:9px;border-top:1px solid var(--edge);
+    font-size:10px;color:var(--faint);line-height:1.5}
+  #fleetFoot b{color:var(--dim);font-weight:600}
+
+  /* ---------- info card (click) ---------- */
+  #infoCard{position:fixed;right:20px;top:110px;z-index:23;width:296px;padding:14px 16px;display:none}
+  #infoCard h4{font-size:13px;font-weight:650;letter-spacing:.2px}
+  #infoCard .tag{display:inline-block;margin-top:5px;padding:2px 8px;border-radius:999px;
+    font-family:var(--mono);font-size:9px;letter-spacing:.8px}
+  #infoCard p{margin-top:9px;font-size:11.5px;line-height:1.55;color:#c4cce0}
+  #infoCard .stats{margin-top:9px;font-family:var(--mono);font-size:10.5px;color:var(--dim);line-height:1.7}
+  #infoClose{position:absolute;top:8px;right:11px;cursor:pointer;color:var(--faint);font-size:15px;
+    line-height:1;padding:4px}
+  #infoClose:hover{color:var(--text)}
+
+  /* ---------- year heatmap card ---------- */
+  #yearCard{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:24;
+    width:790px;max-width:94vw;padding:15px 18px 12px;display:none}
+  #yearCard h4{font-size:13px;font-weight:650;letter-spacing:.2px;padding-right:20px}
+  #yearCanvas{width:100%;border-radius:6px;margin-top:10px;image-rendering:auto;display:block}
+  #yearAxis{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;
+    color:var(--faint);margin-top:3px;padding:0 2px}
+  #yearStats{font-size:11px;color:var(--dim);margin-top:8px;line-height:1.55}
+  #yearStats b{color:var(--text)}
+  #yearClose{position:absolute;top:8px;right:11px;cursor:pointer;color:var(--faint);
+    font-size:15px;line-height:1;padding:4px}
+  #yearClose:hover{color:var(--text)}
+
+  /* ---------- story mode ---------- */
+  #storyCaption{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:30;
+    max-width:780px;width:92vw;text-align:center;font-family:var(--serif);font-style:italic;
+    font-size:17px;line-height:1.5;color:#e4ebf8;text-shadow:0 2px 16px rgba(0,0,0,.95);
+    opacity:0;transition:opacity .8s;pointer-events:none}
+  #storyExit{position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:31;display:none}
+
+  /* ---------- about modal ---------- */
+  #aboutModal{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;
+    background:rgba(3,5,9,.6);backdrop-filter:blur(4px)}
+  #aboutModal .inner{width:min(560px,92vw);padding:26px 30px;max-height:82vh;overflow:auto}
+  #aboutModal h2{font-size:17px;margin-bottom:4px}
+  #aboutModal h5{font-size:10px;letter-spacing:1.4px;color:var(--cyan);margin:16px 0 5px;font-weight:650}
+  #aboutModal p{font-size:12.5px;line-height:1.65;color:#c8d0e2}
+  #aboutModal .keys{font-family:var(--mono);font-size:11px;color:var(--dim);line-height:1.9}
+  #aboutModal kbd{border:1px solid var(--edge);border-radius:4px;padding:1px 6px;background:rgba(255,255,255,.05)}
+
+  /* ---------- 3D labels (CSS2D) ---------- */
+  .lbl{pointer-events:none;text-shadow:0 1px 8px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9);
+    transition:opacity .6s;white-space:nowrap;text-align:center}
+  .lbl .name{font-size:10px;letter-spacing:1.6px;color:#aeb7cb;font-weight:600}
+  .lbl .name.big{font-size:11.5px;color:#dfe6f4;letter-spacing:2px}
+  .lbl .chip{display:inline-block;margin-top:3px;padding:2px 8px;border-radius:999px;
+    font-family:var(--mono);font-size:9.5px;letter-spacing:.5px;
+    background:rgba(8,12,20,.72);border:1px solid var(--edge);color:var(--dim)}
+  .lbl .chip.cyan{color:var(--cyan);border-color:rgba(82,219,239,.5)}
+  .lbl .chip.amber{color:var(--amber);border-color:rgba(255,178,89,.45)}
+  .lbl .chip.red{color:var(--red);border-color:rgba(255,90,112,.55)}
+  .lbl .chip.grey{color:var(--faint)}
+  .lbl.clickable{pointer-events:auto;cursor:pointer}
+
+  /* loading / error */
+  #loader{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:14px;transition:opacity .9s}
+  #loader .pulse{width:10px;height:10px;border-radius:50%;background:var(--cyan);
+    animation:lp 1.2s ease-in-out infinite}
+  @keyframes lp{0%,100%{transform:scale(.6);opacity:.5}50%{transform:scale(1.4);opacity:1}}
+  #loader .txt{font-family:var(--mono);font-size:11px;letter-spacing:2px;color:var(--dim)}
+  #credit{position:fixed;left:20px;bottom:222px;z-index:15;font-size:9.5px;color:var(--faint);
+    letter-spacing:.4px;pointer-events:none;display:none}
+
+  @media (max-width:1180px){ #chartCard{width:280px} #fleetCard{width:226px} }
+  @media (max-width:980px){ #fleetCard{display:none} #narration{bottom:96px;font-size:13px} }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="titleBlock" class="nosel">
+  <h1>Bring-Your-Own-Capacity — <b>a Distributed Virtual Power Plant</b></h1>
+  <div class="sub">DayOne · 21 Jalan Buroh × Blue Whale Energy · Jurong Pier 230&thinsp;kV load zone</div>
+  <span id="badge">ILLUSTRATIVE · NORMALISED · NOT TO SCALE (NDA)</span>
+</div>
+
+<div id="statusWrap" class="nosel">
+  <div id="clock">17:00</div>
+  <div id="dayType">Hot-season weekday — the ~1% day</div>
+  <div><span id="statusChip"><span class="dot"></span><span id="statusTxt">CALM</span></span></div>
+  <div id="headroom">headroom —</div>
+</div>
+
+<div id="narration" class="nosel"></div>
+
+<div id="chartCard" class="card nosel">
+  <h3>SUBSTATION NET LOAD · % OF N-1 ENVELOPE</h3>
+  <svg id="chartSvg" width="302" height="148" viewBox="0 0 302 148"></svg>
+  <div id="chartLegend"></div>
+  <div class="hint" id="chartHint">The red curve is the zone if DayOne simply drew its award.
+    The fleet shaves it back inside the envelope — only in the few hours that bind.</div>
+</div>
+
+<div id="fleetCard" class="card nosel">
+  <h3>DISTRIBUTED FLEET</h3>
+  <div id="fleetPow">0.0 <small>MW</small></div>
+  <div id="fleetMode">idle</div>
+  <div id="socRow">
+    <div id="socLabel"><span>STATE OF CHARGE</span><span id="socPct">100%</span></div>
+    <div id="socBar"><div id="socFill"></div></div>
+  </div>
+  <div id="fleetFoot">
+    Accredited product <b>≈10 MW × 5 h</b> (≈50 MWh effective).<br/>
+    Pilot grounding: 2 MW / 4.18 MWh → ~1 MW × 3 h after availability &amp; locational de-rating.<br/>
+    Credited on <b>metered net flow</b> at λ — never inverter nameplate.
+  </div>
+</div>
+
+<div id="infoCard" class="card">
+  <div id="infoClose">✕</div>
+  <h4 id="infoTitle"></h4><span class="tag" id="infoTag"></span>
+  <p id="infoBody"></p>
+  <div class="stats" id="infoStats"></div>
+</div>
+
+<div id="yearCard" class="card nosel">
+  <div id="yearClose">✕</div>
+  <h4>One year at Jurong Pier — when does the constraint actually bind?</h4>
+  <canvas id="yearCanvas" width="730" height="144"></canvas>
+  <div id="yearAxis"></div>
+  <div id="yearStats"></div>
+</div>
+
+<div id="storyCaption" class="nosel"></div>
+<button class="btn" id="storyExit">✕ end story</button>
+
+<div id="bottomBar" class="card nosel">
+  <div id="controlsRow">
+    <button class="btn primary" id="playBtn" title="space">⏸</button>
+    <button class="btn" id="speedBtn" title="cycle speed">1×</button>
+    <button class="btn" id="storyBtn" title="guided 60-second tour">▶ story</button>
+    <button class="btn" id="yearBtn" title="the ~1% claim, hour by hour">📅 year</button>
+    <div id="presets">
+      <button class="btn" data-t="3.5"  id="p1">03:30 Recharge</button>
+      <button class="btn" data-t="12"   id="p2">12:00 Calm</button>
+      <button class="btn" data-t="16.8" id="p3">Evening dispatch</button>
+      <button class="btn trip" id="tripBtn">⚡ N-1 trip</button>
+      <button class="btn" id="cfBtn" title="counterfactual: no fleet">◐ without BYOC</button>
+    </div>
+    <button class="btn" id="orbitBtn" title="auto-orbit">◠ orbit</button>
+    <button class="btn" id="aboutBtn2" title="about">ⓘ</button>
+  </div>
+  <div id="timelineWrap"><svg id="timeline" width="100%" height="34"></svg><div id="tlCursor"></div></div>
+</div>
+
+<div id="aboutModal">
+  <div class="inner card">
+    <h2>What you're looking at</h2>
+    <p style="margin-top:6px">DayOne was awarded 20 MW at 21 Jalan Buroh, but the Jurong Pier 230 kV substation
+      can securely deliver only ~10 MW of it today. The limit is not capacity — it is <b>N-1 security</b>: the
+      zone must survive losing any single transformer during its highest-load hours. Those hours are rare
+      (~1% of the year, hot weekday evenings ~16:00–21:00). Conventional reinforcement arrives ≥2029.</p>
+    <h5>THE BYOC ANSWER</h5>
+    <p>DayOne accepts a conditional-firm connection paired with a distributed battery VPP — some on-site, the
+      rest hosted at neighbouring C&amp;I sites behind the same substation. During forecast high-load windows the
+      fleet discharges and holds the zone inside the N-1 envelope. Armed day-ahead from public data; a hardware
+      load limiter backstops it. <b>Firm to the grid, conditional only to the load.</b></p>
+    <h5>WHY "DISTRIBUTED" WORKS</h5>
+    <p>The constraint lives at the substation, not DayOne's fence line. By superposition, a megawatt discharged
+      from any battery behind Jurong Pier during the binding window relieves the constraint exactly as well as a
+      megawatt DayOne doesn't draw. Relief is credited by locational effectiveness — λ&nbsp;=&nbsp;1 behind the
+      constraint, λ&nbsp;=&nbsp;0 outside — from metered net flow, never nameplate.</p>
+    <h5>CONTROLS</h5>
+    <p class="keys"><kbd>space</kbd> play / pause &nbsp; <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> presets &nbsp;
+      <kbd>T</kbd> N-1 trip &nbsp; <kbd>drag</kbd> orbit &nbsp; <kbd>scroll</kbd> zoom &nbsp; click a site for detail</p>
+    <p style="margin-top:14px;font-size:10.5px;color:var(--faint)">All magnitudes illustrative &amp; normalised —
+      real figures under NDA. Concept visual by Blue Whale Energy.</p>
+    <div style="text-align:right;margin-top:12px"><button class="btn" id="aboutClose">Close</button></div>
+  </div>
+</div>
+
+<div id="loader"><div class="pulse"></div><div class="txt">ENERGISING THE ZONE</div></div>
+
+<script type="module" id="main">
+// ============================== SIM ==============================
+// All in illustrative MW, normalised to N-1 envelope = 100.
+const ENV = 100;            // N-1 secure envelope (survivor rating)
+const DC_DRAW = 20;         // awarded anchor load, flat
+const FLEET_P = 10, FLEET_E = 50, RESERVE = 4;   // MW / MWh usable / floor
+const CHG_P = 8, CHG_CEIL = 92;                  // recharge cap & zone ceiling
+const TGT = 99, TGT_TRIP = 97;                   // dispatch targets
+const WIN0 = 15.5, WIN1 = 21.5;                  // armed window
+const CHG0 = 1.0, CHG1 = 6.5;                    // recharge window
+// zone "other customers" load — keypoints (hour, MW)
+const LKP = [[0,63],[1,61],[2,59],[3,57.5],[4,56.5],[5,57],[6,59],[7,62],[8,65],[9,66.5],
+  [10,67.5],[11,68],[12,68],[13,69],[14,70],[15,73],[16,82.5],[17,88.5],[18,88],
+  [19,85.5],[20,81],[21,76.5],[22,70.5],[23,66],[24,63]];
+function interpKP(kp, t){
+  t = ((t % 24) + 24) % 24;
+  for (let i = 0; i < kp.length - 1; i++){
+    if (t >= kp[i][0] && t <= kp[i+1][0]){
+      const f = (t - kp[i][0]) / (kp[i+1][0] - kp[i][0]);
+      const s = .5 - .5 * Math.cos(f * Math.PI);          // cosine ease
+      return kp[i][1] + (kp[i+1][1] - kp[i][1]) * s;
+    }
+  } return kp[0][1];
+}
+const zoneL = t => interpKP(LKP, t);
+const unmanaged = t => zoneL(t) + DC_DRAW;
+
+// site definitions (caps = fleet share). Host loads are small diurnal curves.
+const SITES = {   // host evening loads kept below battery caps, so a fully-on host net-exports
+  dc:  { cap: 5 },
+  h1:  { cap: 1.0, load: t => .62 + .1 * Math.sin((t - 14) / 24 * 2 * Math.PI) },    // cold store, flat-ish
+  h2:  { cap: 0.8, load: t => .35 + .7 * Math.exp(-((((t+24)%24) - 13) ** 2) / 18) },// factory, daytime
+  h3:  { cap: 0.7, load: t => .4 + .4 * Math.exp(-((((t+24)%24) - 12) ** 2) / 26) }, // logistics
+  h4:  { cap: 0.7, load: t => .5 + .4 * Math.exp(-((((t+24)%24) - 11) ** 2) / 20) }, // warehouse
+  h5:  { cap: 0.5, load: t => .28 + .2 * Math.exp(-((((t+24)%24) - 15) ** 2) / 24) },// depot
+  h6:  { cap: 0.5, load: t => .28 + .3 * Math.exp(-((((t+24)%24) - 13.5) ** 2) / 14) },// packaging
+  h7:  { cap: 0.4, load: t => .27 + .08 * Math.sin((t - 10) / 24 * 2 * Math.PI) },   // foods, near-flat
+  h8:  { cap: 0.4, load: t => .3 + .05 * Math.sin(t / 24 * 2 * Math.PI) }            // chemicals, process-flat
+};
+const HOSTS = ['h1','h2','h3','h4','h5','h6','h7','h8'];   // 8 hosts + DC on-site = 9 fleet sites
+// merit-order dispatch: small hosts ignite first and run to FULL capacity before the next
+// joins; DayOne's on-site bank takes the remainder. A discharging host therefore visibly
+// net-exports (cyan), instead of every site discharging a sliver behind its own load.
+const MERIT = ['h7','h8','h5','h6','h3','h4','h2','h1'];
+function alloc(id, B){
+  let rem = B;
+  for (const h of MERIT){
+    const take = Math.min(rem, SITES[h].cap);
+    if (h === id) return take;
+    rem -= take;
+  }
+  return id === 'dc' ? Math.min(rem, SITES.dc.cap) : 0;
+}
+
+// trip state (recomputed into track when toggled)
+let trip = { active:false, t0:0, t1:0 };
+let noVpp = false;   // counterfactual: no fleet — limiter alone enforces the envelope
+function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0;
+  let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---- precomputed daily track at 1-min resolution (scrub-friendly) ----
+const N = 1440, track = new Array(N);
+function buildTrack(){
+  // iterate twice so SoC closes the loop at midnight
+  let soc = FLEET_E * .55;
+  for (let pass = 0; pass < 2; pass++){
+    for (let i = 0; i < N; i++){
+      const t = i / 60, dt = 1 / 60;
+      const U = unmanaged(t);
+      if (noVpp){   // counterfactual: hardware limiter alone keeps the zone N-1 secure
+        const trimCF = Math.max(0, Math.min(U - ENV, 10));
+        if (pass === 1) track[i] = { U, M: U - trimCF, B:0, Bc:0, soc: FLEET_E, trim: trimCF,
+          inTrip:false, inWin: t >= WIN0 && t <= WIN1 };
+        continue;
+      }
+      const inTrip = trip.active && t >= trip.t0 && t < trip.t1;
+      const tgt = inTrip ? TGT_TRIP : TGT;
+      let B = 0, Bc = 0, trim = 0;
+      const inWin = t >= WIN0 && t <= WIN1;
+      if (inWin && U > tgt){
+        B = Math.min(FLEET_P, U - tgt, Math.max(0, (soc - RESERVE) / dt));
+        if (inTrip) trim = Math.max(0, Math.min(4, U - tgt - B));   // limiter backstop
+      }
+      const inChg = t >= CHG0 && t <= CHG1;
+      if (inChg && soc < FLEET_E && B === 0){
+        Bc = Math.min(CHG_P, (FLEET_E - soc) / dt, Math.max(0, CHG_CEIL - U));
+      }
+      soc = Math.min(FLEET_E, Math.max(0, soc - B * dt + Bc * .92 * dt));
+      const M = U - B - trim + Bc;
+      if (pass === 1) track[i] = { U, M, B, Bc, soc, trim, inTrip, inWin };
+    }
+  }
+}
+function S(t){ // sample with wrap + light interpolation
+  const x = (((t % 24) + 24) % 24) * 60, i = Math.floor(x) % N, j = (i + 1) % N, f = x - Math.floor(x);
+  const a = track[i], b = track[j], L = (k) => a[k] + (b[k] - a[k]) * f;
+  return { U:L('U'), M:L('M'), B:L('B'), Bc:L('Bc'), soc:L('soc'), trim:L('trim'),
+           inTrip:a.inTrip, inWin:a.inWin, L: zoneL(t) };
+}
+// per-site sample for visuals: net>0 import, net<0 export
+function siteNet(id, t, s){
+  const b = alloc(id, s.B), c = s.Bc * SITES[id].cap / FLEET_P;
+  if (id === 'dc') return { load: DC_DRAW - s.trim, bat: b, chg: c, net: DC_DRAW - s.trim - b + c };
+  const load = SITES[id].load(t);
+  return { load, bat: b, chg: c, net: load - b + c };
+}
+// audit for self-consistency (callable from harness)
+window.__audit = function(){
+  let dis = 0, chg = 0, peakU = 0, peakM = 0, socMin = 1e9, ceilViol = 0, b0 = 0, b1 = 0, trimE = 0;
+  for (let i = 0; i < N; i++){
+    const k = track[i]; dis += k.B / 60; chg += k.Bc / 60; trimE += k.trim / 60;
+    peakU = Math.max(peakU, k.U); peakM = Math.max(peakM, k.M);
+    socMin = Math.min(socMin, k.soc);
+    if (k.Bc > 0 && k.M > CHG_CEIL + .01) ceilViol++;
+    if (k.U > ENV){ if (!b0) b0 = i / 60; b1 = i / 60; }
+  }
+  return { peakU:+peakU.toFixed(2), peakM:+peakM.toFixed(2), dischargeMWh:+dis.toFixed(1),
+    chargeMWh:+chg.toFixed(1), socMin:+socMin.toFixed(1), socMidnight:+track[0].soc.toFixed(1),
+    socEnd:+track[N-1].soc.toFixed(1), breachStart:+b0.toFixed(2), breachEnd:+b1.toFixed(2),
+    ceilingViolations:ceilViol, tripActive:trip.active, noVpp, trimMWh:+trimE.toFixed(1) };
+};
+buildTrack();
+
+// ============================== SCENE ==============================
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+
+const C = {
+  amber: new THREE.Color('#ffb259'), cyan: new THREE.Color('#52dbef'),
+  red: new THREE.Color('#ff5a70'), white: new THREE.Color('#f4f7ff'),
+  wall: new THREE.Color('#1c2230'), dark: new THREE.Color('#11151f')
+};
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+app.appendChild(renderer.domElement);
+
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.setSize(innerWidth, innerHeight);
+labelRenderer.domElement.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:10';
+document.body.appendChild(labelRenderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0a0f18, 0.001);
+const camera = new THREE.PerspectiveCamera(40, innerWidth/innerHeight, 1, 4000);
+camera.position.set(235, 175, -240);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-15, 0, 110);
+controls.enableDamping = true; controls.dampingFactor = .06;
+controls.minDistance = 90; controls.maxDistance = 560;
+controls.maxPolarAngle = 1.40; controls.minPolarAngle = .25;
+
+// ---------- lights ----------
+const hemi = new THREE.HemisphereLight(0x8fa3c8, 0x10141e, .5); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffe7c4, 1.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -420; sun.shadow.camera.right = 420;
+sun.shadow.camera.top = 420; sun.shadow.camera.bottom = -420;
+sun.shadow.camera.far = 1600; sun.shadow.bias = -0.0008;
+scene.add(sun, sun.target);
+const moon = new THREE.DirectionalLight(0x5d76b8, .18); moon.position.set(-200, 300, -150); scene.add(moon);
+const amb = new THREE.AmbientLight(0x2a3245, .55); scene.add(amb);
+
+// ---------- sky dome ----------
+const skyUni = {
+  top: { value: new THREE.Color('#0b1322') }, bot: { value: new THREE.Color('#070b14') },
+  sunDir: { value: new THREE.Vector3(0,1,0) }, sunCol: { value: new THREE.Color('#ffd9a0') },
+  haze: { value: .0 }, night: { value: 1.0 }, time: { value: 0 }
+};
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 18),
+  new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite:false, fog:false,
+    uniforms: skyUni,
+    vertexShader: `varying vec3 vP; void main(){ vP = position;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
+    fragmentShader: `
+      uniform vec3 top, bot, sunDir, sunCol; uniform float haze, night, time; varying vec3 vP;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      void main(){
+        vec3 d = normalize(vP);
+        float h = max(d.y, 0.);
+        vec3 col = mix(bot, top, pow(h, .55));
+        float sd = max(dot(d, sunDir), 0.);
+        col += sunCol * (pow(sd, 900.) * 3.2 + pow(sd, 18.) * .32 * (1. - night) + pow(sd, 5.) * haze * .22);
+        if (night > .25 && d.y > .02){
+          vec2 g = floor(d.xz / d.y * 90.);
+          float s = hash(g);
+          if (s > .9965){
+            float tw = .6 + .4 * sin(time * 1.7 + s * 60.);
+            col += vec3(.75, .82, .95) * (s - .9965) * 230. * night * tw * smoothstep(.02, .15, d.y);
+          }
+        }
+        gl_FragColor = vec4(col, 1.); }`
+  }));
+scene.add(sky);
+
+// ---------- ground & water ----------
+const gridTex = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#0b0f17'; g.fillRect(0,0,256,256);
+  g.strokeStyle = 'rgba(150,170,210,0.05)'; g.lineWidth = 1;
+  g.strokeRect(.5,.5,255,255);
+  const tx = new THREE.CanvasTexture(cv);
+  tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(28, 20);
+  return tx;
+})();
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1000),
+  new THREE.MeshStandardMaterial({ map: gridTex, roughness: .96, metalness: 0 }));
+ground.rotation.x = -Math.PI/2; ground.position.z = -20; ground.receiveShadow = true;
+scene.add(ground);
+
+// far ground skirt so fog has something to eat
+const skirt = new THREE.Mesh(new THREE.PlaneGeometry(3800, 3000),
+  new THREE.MeshStandardMaterial({ color: 0x0a0e16, roughness: 1 }));
+skirt.rotation.x = -Math.PI/2; skirt.position.y = -.25; skirt.position.z = -20;
+scene.add(skirt);
+
+// water along the south edge (Jurong is coastal) — mirror beneath a dark translucent veil,
+// so city lights and the neon sign double in the basin at night.
+// Skipped on software GL (SwiftShader/llvmpipe), where the extra pass is unaffordable.
+const SOFT_GL = (() => { try {
+  const gl = renderer.getContext();
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  const r = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  return /swiftshader|llvmpipe|software|basic render/i.test(r);
+} catch (e){ return false; } })();
+if (!SOFT_GL){
+  const reflector = new Reflector(new THREE.PlaneGeometry(1400, 240),
+    { clipBias: .003, textureWidth: 1024, textureHeight: 512, color: 0x95a0b2 });
+  reflector.rotation.x = -Math.PI/2; reflector.position.set(0, .1, 392); scene.add(reflector);
+}
+const waterMat = new THREE.MeshStandardMaterial({ color: 0x09141f, roughness: .32, metalness: .55,
+  transparent: true, opacity: SOFT_GL ? .96 : .76, depthWrite: false });
+const water = new THREE.Mesh(new THREE.PlaneGeometry(1400, 240), waterMat);
+water.rotation.x = -Math.PI/2; water.position.set(0, .26, 392); scene.add(water);
+// west canal separating the out-of-zone site
+const canal = new THREE.Mesh(new THREE.PlaneGeometry(56, 560), waterMat.clone());
+canal.rotation.x = -Math.PI/2; canal.position.set(-318, .12, 0); scene.add(canal);
+
+// ---------- roads ----------
+const roadMat = new THREE.MeshStandardMaterial({ color: 0x0d1119, roughness: .92 });
+function road(w, l, x, z, rotY = 0){
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), roadMat);
+  m.rotation.x = -Math.PI/2; m.rotation.z = rotY; m.position.set(x, .08, z);
+  scene.add(m); return m;
+}
+road(14, 640, 0, 55, Math.PI/2);        // main EW road at z=55
+road(11, 330, -170, 130);               // NS to DC
+road(11, 260, 150, 140);                // NS to h1/…
+road(11, 240, 215, 150);                // NS to h2
+road(11, 240, 120, 150);                // NS to h3
+road(9, 110, -60, 105);                 // NS to h4
+road(9, 60, 258, 82);                   // NS to h5
+road(9, 145, 66, 127);                  // NS to h6
+road(9, 190, -12, 150);                 // NS to h7
+road(9, 60, -250, 78);                  // NS to h8
+road(12, 480, 0, -180);                 // NS along pylon corridor
+road(12, 700, -10, 268, Math.PI/2);     // quay road
+
+// ---------- shared geometry helpers ----------
+const box = (w,h,d,mat) => new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+function mat(color, opts = {}){ return new THREE.MeshStandardMaterial({ color, roughness:.85, metalness:.05, ...opts }); }
+let RNG_SEED = 7;
+function rng(){ RNG_SEED = (RNG_SEED * 1664525 + 1013904223) >>> 0; return RNG_SEED / 4294967296; }
+
+// window texture: returns {tex, emTex} pair re-generated by lit fraction bucket
+function windowCanvas(cols, rows, lit, seed, warm = 1){
+  const cv = document.createElement('canvas'); cv.width = cols * 12; cv.height = rows * 12;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+  let s = seed;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++){
+    if (rnd() < lit){
+      const v = .55 + rnd() * .45;
+      g.fillStyle = warm ? `rgba(${255*v|0},${178*v|0},${96*v|0},1)` : `rgba(${140*v|0},${210*v|0},${235*v|0},1)`;
+      g.fillRect(x*12+3, y*12+3, 6, 7);
+    }
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.magFilter = THREE.NearestFilter;
+  return tex;
+}
+// building with relightable windows
+const relightables = [];
+function building(w, h, d, { cols = 10, rows = 3, warm = 1, tint = C.wall, maxLit = .55 } = {}){
+  const seed = (rng() * 1e9) | 0;
+  const side = new THREE.MeshStandardMaterial({ color: tint, roughness: .88,
+    emissive: 0xffffff, emissiveIntensity: .62 });
+  const plain = mat(tint.clone().multiplyScalar(.85));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, plain, plain, side, side]);
+  m.castShadow = true; m.receiveShadow = true; m.position.y = h/2;
+  m.userData.tintN = tint.clone();
+  m.userData.tintD = tint.clone().lerp(new THREE.Color('#8d99ad'), .42);
+  m.userData.relight = (litFrac) => {
+    const b = Math.round(litFrac * 8) / 8;
+    if (m.userData.bucket === b) return; m.userData.bucket = b;
+    if (side.emissiveMap) side.emissiveMap.dispose();
+    side.emissiveMap = windowCanvas(cols, rows, b * maxLit, seed, warm);
+    side.needsUpdate = true;
+  };
+  m.userData.relight(0.5);
+  relightables.push(m);
+  return m;
+}
+
+// ---------- battery container kit ----------
+const beaconTex = (() => {   // vertical fade for discharge beacons
+  const cv = document.createElement('canvas'); cv.width = 16; cv.height = 128;
+  const g = cv.getContext('2d');
+  const gr = g.createLinearGradient(0, 128, 0, 0);
+  gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(.55, 'rgba(255,255,255,.28)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 16, 128);
+  return new THREE.CanvasTexture(cv);
+})();
+const batteries = [];   // { strips:[mesh], siteId, glow, beacon }
+function batteryBank(count, siteId){
+  const grp = new THREE.Group(); const strips = [];
+  const body = mat(new THREE.Color('#c7ced8'), { roughness: .55 });
+  for (let i = 0; i < count; i++){
+    const c = box(6, 2.7, 2.5, body); c.castShadow = true;
+    c.position.set((i - (count-1)/2) * 7.4, 1.35, 0);
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(5.2, .3),
+      new THREE.MeshBasicMaterial({ color: C.cyan, transparent: true, opacity: 0, fog: false }));
+    strip.position.set(c.position.x, 1.7, 1.28);
+    grp.add(c, strip); strips.push(strip);
+    const strip2 = strip.clone(); strip2.position.z = -1.28; strip2.rotation.y = Math.PI;
+    grp.add(strip2); strips.push(strip2);
+  }
+  const glow = new THREE.PointLight(0x52dbef, 0, 42, 2);
+  glow.position.set(0, 4.5, 1.2); grp.add(glow);
+  // discharge beacon — a quiet pillar of light saying "this site is supporting the grid right now"
+  const beacon = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.3, 1.7, 44, 10, 1, true),
+    new THREE.MeshBasicMaterial({ map: beaconTex, color: C.cyan, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  beacon.position.set(0, 19, 0); grp.add(beacon);
+  batteries.push({ strips, siteId, glow, beacon, phase: Math.random() * 6.28 });
+  return grp;
+}
+
+// ---------- substation (the protagonist) ----------
+const subFloods = [];
+const sub = new THREE.Group();
+{
+  const yard = new THREE.Mesh(new THREE.PlaneGeometry(82, 58), mat(new THREE.Color('#141926'), { roughness: .94 }));
+  yard.rotation.x = -Math.PI/2; yard.position.y = .15; yard.receiveShadow = true; sub.add(yard);
+  // perimeter fence: thin posts + dim rail
+  const postM = mat(new THREE.Color('#39414f'));
+  const railM = new THREE.MeshBasicMaterial({ color: 0x2c3850 });
+  const per = [[-41,-29],[41,-29],[41,29],[-41,29]];
+  for (let s = 0; s < 4; s++){
+    const a = per[s], b = per[(s+1)%4];
+    const len = Math.hypot(b[0]-a[0], b[1]-a[1]), n = Math.floor(len / 6);
+    for (let i = 0; i <= n; i++){
+      const p = box(.28, 2.6, .28, postM);
+      p.position.set(a[0] + (b[0]-a[0]) * i/n, 1.3, a[1] + (b[1]-a[1]) * i/n); sub.add(p);
+    }
+    const rail = box(Math.abs(b[0]-a[0]) || .3, .12, Math.abs(b[1]-a[1]) || .3, railM);
+    rail.position.set((a[0]+b[0])/2, 2.45, (a[1]+b[1])/2); sub.add(rail);
+  }
+  // two transformers
+  window.__txfmr = [];
+  const txBody = () => {
+    const g = new THREE.Group();
+    const bodyM = mat(new THREE.Color('#2d3642'), { roughness: .6, metalness: .25 });
+    const b = box(9, 6.5, 6.5, bodyM); b.position.y = 3.25; b.castShadow = true; g.add(b);
+    for (let i = -1; i <= 1; i++){           // radiator fins
+      const f = box(1.1, 5, 7.6, bodyM); f.position.set(i * 3.1 - 5.6, 2.8, 0); g.add(f);
+    }
+    const porc = mat(new THREE.Color('#d8d2c2'), { roughness: .35 });
+    for (let i = -1; i <= 1; i++){           // bushings
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(.34, .5, 3.4, 8), porc);
+      c.position.set(i * 2.6, 8.1, 0); g.add(c);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(.42, 8, 8), porc);
+      tip.position.set(i * 2.6, 9.9, 0); g.add(tip);
+    }
+    const hum = new THREE.PointLight(0xffc890, 0, 26, 2); hum.position.y = 7; g.add(hum);
+    g.userData.hum = hum; g.userData.bodyM = bodyM;
+    return g;
+  };
+  const t1 = txBody(); t1.position.set(-15, 0, -4); sub.add(t1);
+  const t2 = txBody(); t2.position.set(15, 0, -4); sub.add(t2);
+  window.__txfmr.push(t1, t2);
+  // gantry portals + bus tubes
+  const steel = mat(new THREE.Color('#454e5e'), { metalness: .4, roughness: .5 });
+  function portal(x, z, w, hgt){
+    const g = new THREE.Group();
+    const l1 = new THREE.Mesh(new THREE.CylinderGeometry(.4,.5,hgt,6), steel); l1.position.set(-w/2, hgt/2, 0);
+    const l2 = l1.clone(); l2.position.x = w/2;
+    const beam = box(w + 2, .9, .9, steel); beam.position.y = hgt;
+    g.add(l1, l2, beam); g.position.set(x, 0, z); sub.add(g); return g;
+  }
+  portal(0, -22, 56, 13); portal(0, 10, 56, 11);
+  for (let i = -1; i <= 1; i++){
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(.16,.16,32,6), steel);
+    tube.rotation.x = Math.PI/2; tube.position.set(i * 18, 11.2, -6); sub.add(tube);
+  }
+  // floodlight poles (corner)
+  for (const [fx, fz] of [[-37,-25],[37,-25],[-37,25],[37,25]]){
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(.22,.3,9.5,6), steel);
+    pole.position.set(fx, 4.75, fz); sub.add(pole);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(.5, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffd9a8, fog:false, transparent:true, opacity:.9 }));
+    head.position.set(fx, 9.6, fz); head.userData.nightGlow = true; sub.add(head);
+  }
+  // night stage lighting — the protagonist gets a lit stage
+  for (const [fx, fz] of [[-22, -8], [24, 10]]){
+    const pl = new THREE.PointLight(0xffd9a8, 0, 95, 2);
+    pl.position.set(fx, 16, fz); sub.add(pl); subFloods.push(pl);
+  }
+}
+scene.add(sub);
+
+// N-1 envelope ring gauge around the yard
+const ringGrp = new THREE.Group(); ringGrp.position.y = .35; scene.add(ringGrp);
+const ringBack = new THREE.Mesh(new THREE.RingGeometry(48, 53.5, 96),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .07, side: THREE.DoubleSide, fog:false }));
+ringBack.rotation.x = -Math.PI/2; ringGrp.add(ringBack);
+let ringVal = null, ringGhost = null;
+function setRing(util, danger, ghost = 0){
+  const th = Math.min(util, 1.18) * Math.PI * 2;
+  if (ringVal) { ringGrp.remove(ringVal); ringVal.geometry.dispose(); }
+  if (ringGhost) { ringGrp.remove(ringGhost); ringGhost.geometry.dispose(); ringGhost = null; }
+  const col = danger ? C.red : (util > .96 ? new THREE.Color('#ffd089') : (util > .9 ? C.amber : new THREE.Color('#9fb4d8')));
+  ringVal = new THREE.Mesh(new THREE.RingGeometry(48, 53.5, 96, 1, Math.PI/2, -th),
+    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .9, side: THREE.DoubleSide, fog:false }));
+  ringVal.rotation.x = -Math.PI/2; ringVal.position.y = .12; ringGrp.add(ringVal);
+  // ghost arc: where the zone WOULD be without the fleet — the gap is the fleet's work
+  if (ghost > util + .003){
+    const gth = Math.min(ghost, 1.18) * Math.PI * 2;
+    ringGhost = new THREE.Mesh(new THREE.RingGeometry(54.8, 56.6, 96, 1, Math.PI/2 - th, -(gth - th)),
+      new THREE.MeshBasicMaterial({ color: C.red, transparent: true, opacity: .42, side: THREE.DoubleSide, fog:false }));
+    ringGhost.rotation.x = -Math.PI/2; ringGhost.position.y = .12; ringGrp.add(ringGhost);
+  }
+}
+// 100% tick
+const tick = box(.7, .5, 6, new THREE.MeshBasicMaterial({ color: 0xf4f7ff, fog:false }));
+tick.position.set(0, .4, -50.75); scene.add(tick);   // theta start π/2 = -Z direction
+
+// ---------- transmission pylons (grid feed from the north) ----------
+const pylonPts = [[0,-470,46],[0,-360,42],[0,-250,38],[0,-145,33]];
+const steelP = mat(new THREE.Color('#3c4452'), { metalness: .35, roughness: .55 });
+function pylon(x, z, h){
+  const g = new THREE.Group();
+  for (const [dx, dz] of [[-3,-3],[3,-3],[-3,3],[3,3]]){
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(.22,.5,h,5), steelP);
+    leg.position.set(dx * .8, h/2, dz * .8); leg.castShadow = true; g.add(leg);
+  }
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(.3,.42,h*.35,5), steelP);
+  mast.position.y = h * 1.05; g.add(mast);
+  for (let i = 0; i < 2; i++){
+    const arm = box(20 - i*5, .8, .8, steelP); arm.position.y = h * (0.84 + i*.13); g.add(arm);
+  }
+  g.position.set(x, 0, z); scene.add(g); return g;
+}
+for (const [x, z, h] of pylonPts) pylon(x, z, h);
+// conductors with sag
+const condM = mat(new THREE.Color('#2f3845'), { metalness: .5, roughness: .4 });
+function spanConductor(a, b){
+  const mid = new THREE.Vector3((a.x+b.x)/2, Math.min(a.y,b.y) - 6.5, (a.z+b.z)/2);
+  const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+  const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, .14, 5), condM);
+  scene.add(m); return curve;
+}
+const gridPath = [];   // for particle flow
+{
+  const offs = [-7.5, 0, 7.5];
+  const towers = [...pylonPts.map(p => new THREE.Vector3(p[0], p[2]*0.86, p[1])),
+                  new THREE.Vector3(0, 13.2, -22)];
+  for (const o of offs)
+    for (let i = 0; i < towers.length - 1; i++){
+      const a = towers[i].clone(); a.x += o * (i===towers.length-2 ? .6 : 1);
+      const b = towers[i+1].clone(); b.x += o * (i===towers.length-2 ? .45 : .6);
+      spanConductor(a, b);
+    }
+  // particle path along centre conductor
+  for (let i = 0; i < towers.length; i++) gridPath.push(towers[i].clone());
+}
+
+// ---------- DayOne data centre (anchor load) ----------
+const signMats = [];
+let dcStripMat = null;
+const dcGrp = new THREE.Group();
+{
+  const hall = box(96, 17, 40, new THREE.MeshStandardMaterial({ color: 0x232a38, roughness: .8 }));
+  hall.position.set(0, 8.5, 0); hall.castShadow = true; hall.receiveShadow = true; dcGrp.add(hall);
+  // architectural LED strip near roofline — the always-on signature
+  const stripM = new THREE.MeshBasicMaterial({ color: 0x9fdfee, fog: false, transparent: true, opacity: .92 });
+  dcStripMat = stripM;
+  for (const z of [20.15, -20.15]){
+    const s = box(92, .45, .1, stripM); s.position.set(0, 14.6, z); dcGrp.add(s);
+  }
+  const sideStrip = box(.1, .45, 36, stripM); sideStrip.position.set(48.1, 14.6, 0); dcGrp.add(sideStrip);
+  const sideStrip2 = sideStrip.clone(); sideStrip2.position.x = -48.1; dcGrp.add(sideStrip2);
+  // rooftop chillers
+  for (let i = 0; i < 8; i++){
+    const ch = box(7, 2.6, 5.5, mat(new THREE.Color('#39424f'), { roughness:.6, metalness:.2 }));
+    ch.position.set(-38 + i * 11, 18.3, (i % 2 ? 8 : -8)); ch.castShadow = true; dcGrp.add(ch);
+  }
+  // neon DayOne sign — stylized wordmark: white DAY, green ONE with ring O
+  const cvs = document.createElement('canvas'); cvs.width = 1024; cvs.height = 176;
+  const g2 = cvs.getContext('2d');
+  const drawMark = () => {
+    g2.font = '800 116px Arial, Helvetica, sans-serif';
+    g2.textBaseline = 'middle'; g2.letterSpacing = '4px';
+    const y = 92, wDAY = g2.measureText('DAY').width;
+    // DAY — cool white neon
+    g2.shadowColor = 'rgba(190,228,250,.8)'; g2.shadowBlur = 14;
+    g2.fillStyle = '#d9ecfa';
+    g2.fillText('DAY', 30, y);
+    // ONE — DayOne green, O drawn as a ring
+    const green = '#2bd97e', xo = 30 + wDAY + 26, r = 47;
+    g2.shadowColor = 'rgba(43,217,126,.85)'; g2.shadowBlur = 18;
+    g2.strokeStyle = green; g2.lineWidth = 21;
+    g2.beginPath(); g2.arc(xo + r, y, r - 9, 0, Math.PI * 2); g2.stroke();
+    g2.fillStyle = green;
+    g2.fillText('NE', xo + 2 * r + 16, y);
+  };
+  drawMark();
+  const signTex = new THREE.CanvasTexture(cvs);
+  for (const z of [20.35, -20.35]){
+    const m = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, opacity: 1,
+      toneMapped: false, fog: false, side: THREE.DoubleSide });
+    const halo = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, opacity: .14,
+      toneMapped: false, fog: false, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(44, 7.56), m);
+    plane.position.set(0, 10.6, z); if (z < 0) plane.rotation.y = Math.PI;
+    const planeH = new THREE.Mesh(new THREE.PlaneGeometry(44.9, 7.71), halo);
+    planeH.position.set(0, 10.6, z + (z > 0 ? .12 : -.12)); if (z < 0) planeH.rotation.y = Math.PI;
+    dcGrp.add(plane, planeH); signMats.push(m, halo);
+  }
+  // admin block with warm windows
+  const admin = building(20, 9, 14, { cols: 7, rows: 3, warm: 1, maxLit: .5 });
+  admin.position.set(60, 4.5, 6); dcGrp.add(admin);
+  // on-site BESS bank (4 containers)
+  const bank = batteryBank(4, 'dc'); bank.position.set(20, 0, 33); dcGrp.add(bank);
+}
+dcGrp.position.set(-178, 0, 122); scene.add(dcGrp);
+
+// ---------- C&I hosts ----------
+function hostSite(id, x, z, w, h, d, batteries_n, opts){
+  const g = new THREE.Group();
+  const b = building(w, h, d, opts); g.add(b);
+  const bank = batteryBank(batteries_n, id);
+  bank.position.set(0, 0, d/2 + 7); g.add(bank);
+  g.position.set(x, 0, z); scene.add(g);
+  return g;
+}
+const h1 = hostSite('h1', 152, 95, 42, 11, 24, 2, { cols: 10, rows: 2, maxLit: .35 });   // cold store
+const h2 = hostSite('h2', 218, 158, 38, 9, 22, 1, { cols: 9, rows: 2, maxLit: .5 });     // factory
+const h3 = hostSite('h3', 118, 178, 34, 8, 19, 1, { cols: 8, rows: 2, maxLit: .45 });    // logistics
+const h4 = hostSite('h4', -60, 150, 28, 9, 18, 1, { cols: 7, rows: 2, maxLit: .4 });     // warehouse
+const h5 = hostSite('h5', 262, 95, 26, 7, 20, 1, { cols: 6, rows: 2, maxLit: .4 });      // depot
+const h6 = hostSite('h6', 66, 190, 30, 8, 18, 1, { cols: 7, rows: 2, maxLit: .45 });     // packaging
+const h7 = hostSite('h7', -12, 232, 26, 8, 18, 1, { cols: 6, rows: 2, maxLit: .4 });     // foods
+const h8 = hostSite('h8', -250, 90, 32, 10, 20, 1, { cols: 8, rows: 2, maxLit: .4 });    // chemicals
+{ // two silos give the chemicals host a silhouette
+  const silo = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 13, 12),
+    mat(new THREE.Color('#2a3240'), { roughness: .6, metalness: .25 }));
+  silo.position.set(-276, 6.5, 86); silo.castShadow = true; scene.add(silo);
+  const silo2 = silo.clone(); silo2.position.x = -284; scene.add(silo2);
+}
+
+// filler city blocks (context, unlabeled)
+const fillers = [];
+for (const [x, z, w, h, d] of [[-80,-90,26,12,18],[-130,-50,22,16,16],[80,-80,30,10,20],
+  [130,-40,24,14,18],[-240,30,28,11,20],[260,60,26,9,18],[-90,180,24,10,16],[40,150,22,8,16],
+  [-250,-120,26,13,18],[200,-110,28,11,20],[-40,210,30,9,18],[280,170,24,10,16]]){
+  const b = building(w, h, d, { cols: Math.round(w/3.2), rows: Math.max(2, Math.round(h/4)), maxLit: .45 });
+  b.position.set(x, h/2, z); scene.add(b); fillers.push(b);
+}
+
+// ---------- out-of-zone twin (λ = 0) — on the next pier, across the water ----------
+const outGrp = new THREE.Group();
+{
+  // islet pad in the water
+  const islet = box(50, 1.6, 34, mat(new THREE.Color('#11151f'), { roughness: .95 }));
+  islet.position.y = .8; outGrp.add(islet);
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(34, 22), mat(new THREE.Color('#161b28')));
+  pad.rotation.x = -Math.PI/2; pad.position.y = 1.7; outGrp.add(pad);
+  const bank = batteryBank(2, 'out'); bank.position.y = 1.6; outGrp.add(bank);
+  // its own little stub substation, pointing away (south, off-map)
+  const stub = box(7, 4.5, 6, mat(new THREE.Color('#2d3642'), { metalness:.2, roughness:.6 }));
+  stub.position.set(0, 3, 72); outGrp.add(stub);
+}
+outGrp.position.set(-148, 0, 352); scene.add(outGrp);
+
+// ---------- zone boundary ----------
+function dashedLoop(points, color, dash = 6, gap = 5){
+  const grp = new THREE.Group();
+  const matD = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .33, fog: true });
+  for (let i = 0; i < points.length; i++){
+    const a = points[i], b = points[(i+1) % points.length];
+    const len = a.distanceTo(b), dir = b.clone().sub(a).normalize();
+    let trav = 0;
+    while (trav < len){
+      const seg = Math.min(dash, len - trav);
+      const m = box(seg, .18, .8, matD);
+      const mid = a.clone().add(dir.clone().multiplyScalar(trav + seg/2));
+      m.position.copy(mid); m.position.y = .3;
+      m.rotation.y = -Math.atan2(dir.z, dir.x);
+      grp.add(m); trav += dash + gap;
+    }
+  }
+  scene.add(grp); return grp;
+}
+const ZB = [new THREE.Vector3(-292,0,-262), new THREE.Vector3(320,0,-262),
+            new THREE.Vector3(320,0,252), new THREE.Vector3(-292,0,252)];
+const zoneBoundary = dashedLoop(ZB, 0x52dbef);
+
+// ---------- port flavour (south quay) ----------
+const trolleys = [];
+{
+  const sil = mat(new THREE.Color('#10151f'), { roughness: .95 });
+  for (const cx of [-90, 60, 200]){
+    const crane = new THREE.Group();
+    const legA = box(2, 34, 2, sil); legA.position.set(-9, 17, 0);
+    const legB = legA.clone(); legB.position.x = 9;
+    const beam = box(46, 2.2, 2.2, sil); beam.position.set(4, 34, 0);
+    const tip = box(2.4, 5, 2.4, sil); tip.position.set(26, 31, 0);
+    crane.add(legA, legB, beam, tip);
+    const lampM = new THREE.MeshBasicMaterial({ color: 0xff5a70, fog: false, transparent: true, opacity: .85 });
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(.55, 6, 6), lampM);
+    lamp.position.set(4, 35.6, 0); lamp.userData.blink = Math.random() * 6; crane.add(lamp);
+    const trolley = box(3.2, 1.7, 2.6, mat(new THREE.Color('#222a36')));
+    trolley.position.set(4, 32.7, 0); crane.add(trolley);
+    trolleys.push({ trolley, phase: Math.random() * 7 });
+    crane.position.set(cx, 0, 300); crane.rotation.y = -.12 + Math.random() * .24; scene.add(crane);
+  }
+}
+const ship = new THREE.Group();
+{
+  const hull = box(36, 4, 9, mat(new THREE.Color('#0d1117'), { roughness: .9 }));
+  hull.position.y = 2; ship.add(hull);
+  const sup = box(8, 6, 7, mat(new THREE.Color('#161b24'))); sup.position.set(-10, 7, 0); ship.add(sup);
+  const mast = new THREE.Mesh(new THREE.SphereGeometry(.5, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0xfff2cf, fog: false, transparent: true, opacity: .9 }));
+  mast.position.set(-10, 11, 0); ship.add(mast);
+  const port = new THREE.Mesh(new THREE.SphereGeometry(.38, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0xff5a70, fog: false, transparent: true, opacity: .85 }));
+  port.position.set(8, 4.5, 4.8); ship.add(port);
+  ship.position.set(-500, .3, 442); scene.add(ship);
+}
+
+// ---------- street lamps along main road ----------
+const lampGlows = [];
+for (let x = -300; x <= 300; x += 60){
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.16,.22,7.5,5), steelP);
+  pole.position.set(x, 3.75, 47); scene.add(pole);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(.42, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffc58a, fog: false, transparent: true, opacity: 0 }));
+  bulb.position.set(x, 7.6, 48.4); scene.add(bulb); lampGlows.push(bulb);
+}
+
+// ============================== FEEDERS & FLOW ==============================
+// polyline with rounded corners → CurvePath
+function feederPath(pts, r = 8, y = .55){
+  const v = pts.map(p => new THREE.Vector3(p[0], y, p[1]));
+  const path = new THREE.CurvePath();
+  let cur = v[0];
+  for (let i = 1; i < v.length - 1; i++){
+    const a = cur, b = v[i], c = v[i+1];
+    const d1 = b.clone().sub(a), d2 = c.clone().sub(b);
+    const l1 = d1.length(), l2 = d2.length();
+    const r1 = Math.min(r, l1 * .45), r2 = Math.min(r, l2 * .45);
+    const p1 = b.clone().sub(d1.normalize().multiplyScalar(r1));
+    const p2 = b.clone().add(d2.normalize().multiplyScalar(r2));
+    if (p1.distanceTo(a) > .1) path.add(new THREE.LineCurve3(a, p1));
+    path.add(new THREE.QuadraticBezierCurve3(p1, b, p2));
+    cur = p2;
+  }
+  path.add(new THREE.LineCurve3(cur, v[v.length-1]));
+  return path;
+}
+// glow sprite texture
+const dotTex = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(32,32,0,32,32,30);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.55)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0,0,64,64);
+  return new THREE.CanvasTexture(cv);
+})();
+
+const feeders = [];   // { path, len, tube, pts:Points, n, max, scale, kind }
+function makeFeeder(id, pts, { maxDots = 12, scale = 1, big = false } = {}){
+  const path = feederPath(pts, 8, .5 + (feeders.length % 7) * .07);  // lane stagger at crossings
+  const len = path.getLength();
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 64, big ? .55 : .42, 6),
+    new THREE.MeshBasicMaterial({ color: 0x9fb0cc, transparent: true, opacity: .10, fog: true }));
+  scene.add(tube);
+  const n = maxDots;
+  // comet trails: a bright head + fading tail dots make flow DIRECTION readable at a glance
+  const baseSize = big ? 5.8 : 4.6;
+  const mkLayer = (size, baseOp) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    const m = new THREE.PointsMaterial({ size, map: dotTex, transparent: true,
+      depthWrite: false, blending: THREE.AdditiveBlending, color: C.amber, sizeAttenuation: true });
+    const p = new THREE.Points(g, m); p.frustumCulled = false; scene.add(p);
+    return { g, m, baseOp };
+  };
+  const layers = [ mkLayer(baseSize, 1), mkLayer(baseSize * .68, .48),
+                   mkLayer(baseSize * .46, .25), mkLayer(baseSize * .3, .12) ];
+  const offsets = Array.from({length: n}, (_, i) => i / n + Math.random() * .04);
+  const f = { id, path, len, tube, layers, n, offsets, scale, flow: 0, mode: 'off' };
+  feeders.push(f); return f;
+}
+// substation south gate is (0, 30). Feeders run along roads.
+const fDC  = makeFeeder('dc',  [[0,30],[0,52],[-173,52],[-173,99]], { maxDots: 16, scale: 1, big: true });
+const fH1  = makeFeeder('h1',  [[3,30],[3,57],[148,57],[148,80]],    { maxDots: 9 });
+const fH2  = makeFeeder('h2',  [[6,30],[6,61],[214,61],[214,146]],   { maxDots: 9 });
+const fH3  = makeFeeder('h3',  [[9,30],[9,65],[118,65],[118,166]],   { maxDots: 9 });
+const fH4  = makeFeeder('h4',  [[-4,30],[-4,62],[-60,62],[-60,138]], { maxDots: 8 });
+const fH5  = makeFeeder('h5',  [[12,30],[12,59],[258,59],[258,82]],  { maxDots: 8 });
+const fH6  = makeFeeder('h6',  [[15,30],[15,63],[66,63],[66,178]],   { maxDots: 8 });
+const fH7  = makeFeeder('h7',  [[-8,30],[-8,210],[-12,210],[-12,220]], { maxDots: 8 });
+const fH8  = makeFeeder('h8',  [[-12,30],[-12,49],[-250,49],[-250,77]], { maxDots: 8 });
+const FEEDER_OF = { h1:fH1, h2:fH2, h3:fH3, h4:fH4, h5:fH5, h6:fH6, h7:fH7, h8:fH8 };
+
+// ---------- living city: road traffic ----------
+const traffic = [];
+function trafficLane(pts, n, color, speed){
+  const path = feederPath(pts, 10, .9);
+  const len = path.getLength();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const m = new THREE.PointsMaterial({ size: 2.4, map: dotTex, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, color, sizeAttenuation: true, opacity: 0 });
+  const p = new THREE.Points(g, m); p.frustumCulled = false; scene.add(p);
+  traffic.push({ path, len, g, m, n, speed, offsets: Array.from({length: n}, () => Math.random()) });
+}
+trafficLane([[-330,51],[330,51]], 7, 0xd8e2f0, 30);    // eastbound headlights
+trafficLane([[330,58],[-330,58]], 7, 0xff7a64, 26);    // westbound tail lights
+trafficLane([[-3,-440],[-3,38]], 4, 0xd8e2f0, 34);     // pylon-corridor road
+trafficLane([[3,38],[3,-440]], 4, 0xff7a64, 30);
+trafficLane([[-340,265],[330,265]], 5, 0xd8e2f0, 24);  // quay road
+function updateTraffic(dt, night){
+  for (const tr of traffic){
+    const pos = tr.g.attributes.position.array;
+    for (let i = 0; i < tr.n; i++){
+      tr.offsets[i] = (tr.offsets[i] + tr.speed * dt / tr.len) % 1;
+      const p = tr.path.getPointAt(tr.offsets[i]);
+      pos[i*3] = p.x; pos[i*3+1] = p.y; pos[i*3+2] = p.z;
+    }
+    tr.g.attributes.position.needsUpdate = true;
+    tr.m.opacity = .22 + .55 * night;
+  }
+}
+// grid intake from pylon corridor (north) — uses catenary midpoints, handled as path too
+const fGrid = makeFeeder('grid', [[0,-460],[0,-30]], { maxDots: 22, scale: 1, big: true });
+fGrid.tube.visible = false;   // conductors already drawn; particles ride a straight high path
+// raise grid particle path to conductor height
+fGrid.path = (() => {
+  const path = new THREE.CurvePath();
+  const t = [...gridPath];
+  for (let i = 0; i < t.length - 1; i++) {
+    const a = t[i].clone(), b = t[i+1].clone();
+    const mid = new THREE.Vector3((a.x+b.x)/2, Math.min(a.y,b.y) - 6.5, (a.z+b.z)/2);
+    path.add(new THREE.QuadraticBezierCurve3(a, mid, b));
+  }
+  return path;
+})();
+// out-of-zone feeder → flows AWAY to its own stub (never touches our hub)
+const fOut = makeFeeder('out', [[-148,362],[-148,424]], { maxDots: 6 });
+fOut.tube.material.opacity = .12;
+
+const _chgCol = new THREE.Color('#ffd29b'), _idleCol = new THREE.Color('#9fb0cc');
+function setFlow(f, mw, mode){ // mode: 'imp' amber | 'exp' cyan | 'chg' soft amber | 'off'
+  f.flow = mw; f.mode = mode;
+  const col = mode === 'exp' ? C.cyan : (mode === 'chg' ? _chgCol : C.amber);
+  f.layers[0].m.color.copy(col).lerp(C.white, .3);   // hot head
+  for (let k = 1; k < f.layers.length; k++) f.layers[k].m.color.copy(col);
+  f.tube.material.color.copy(mode === 'off' ? _idleCol : col);
+  f.tube.material.opacity = mode === 'off' ? .07 :
+    mode === 'exp' ? .34 : mode === 'chg' ? .22 : .13 + Math.min(.15, Math.abs(mw) * .008);
+}
+function updateFlowParticles(dt){
+  for (const f of feeders){
+    const mag = Math.abs(f.flow);
+    const active = Math.ceil(Math.min(1, mag / (f.id === 'grid' ? 100 : (f.id === 'dc' ? 20 : 2.2))) * f.n);
+    // calm, physical pace: a constant-ish scene-units/second drift (≈5–12 s per feeder)
+    const v = mag < .02 ? 0 : 16 + 26 * Math.pow(Math.min(mag / 20, 1), .6);
+    const dir = (f.mode === 'exp') ? -1 : 1;   // exp: site → substation (reverse along path)
+    const adv = dir * v * dt / f.len;
+    const baseOp = mag < .02 ? 0 : Math.min(.9, .42 + mag * .05);
+    const trailGap = 5.5 / f.len;              // tail dots sit behind the head along the motion
+    for (let i = 0; i < f.n; i++) f.offsets[i] = (f.offsets[i] + adv + 1) % 1;
+    for (let k = 0; k < f.layers.length; k++){
+      const L = f.layers[k], pos = L.g.attributes.position.array;
+      for (let i = 0; i < f.n; i++){
+        if (i < active && mag > .02){
+          const u = (f.offsets[i] - dir * k * trailGap + 1) % 1;
+          const p = f.path.getPointAt(u);
+          pos[i*3] = p.x; pos[i*3+1] = p.y; pos[i*3+2] = p.z;
+        } else { pos[i*3+1] = -50; }
+      }
+      L.g.attributes.position.needsUpdate = true;
+      L.m.opacity = baseOp * L.baseOp;
+    }
+  }
+}
+
+// ============================== LABELS ==============================
+function makeLabel(html, x, y, z, cls = ''){
+  const el = document.createElement('div');
+  el.className = 'lbl ' + cls; el.innerHTML = html;
+  const o = new CSS2DObject(el);
+  o.position.set(x, y, z); scene.add(o);
+  return { el, o };
+}
+const Lsub = makeLabel('<div class="name big">JURONG PIER 230 kV</div><div class="chip" id="subChip">— % of N-1 envelope</div>', 0, 26, -8, 'clickable');
+const Ldc  = makeLabel('<div class="name">DAYONE · 21 JALAN BUROH</div><div class="chip" id="dcChip">20 MW anchor</div>', -178, 30, 122, 'clickable');
+const Lh1  = makeLabel('<div class="name">COLD STORE HOST</div><div class="chip" id="h1Chip"></div>', 152, 22, 95, 'clickable');
+const Lh2  = makeLabel('<div class="name">FACTORY HOST</div><div class="chip" id="h2Chip"></div>', 218, 19, 158, 'clickable');
+const Lh3  = makeLabel('<div class="name">LOGISTICS HOST</div><div class="chip" id="h3Chip"></div>', 118, 17, 178, 'clickable');
+const Lh4  = makeLabel('<div class="name">WAREHOUSE HOST</div><div class="chip" id="h4Chip"></div>', -60, 17, 150, 'clickable');
+const Lh5  = makeLabel('<div class="name">DEPOT HOST</div><div class="chip" id="h5Chip"></div>', 262, 15, 95, 'clickable');
+const Lh6  = makeLabel('<div class="name">PACKAGING HOST</div><div class="chip" id="h6Chip"></div>', 66, 16, 190, 'clickable');
+const Lh7  = makeLabel('<div class="name">FOODS HOST</div><div class="chip" id="h7Chip"></div>', -12, 16, 232, 'clickable');
+const Lh8  = makeLabel('<div class="name">CHEMICALS HOST</div><div class="chip" id="h8Chip"></div>', -250, 18, 90, 'clickable');
+const Lout = makeLabel('<div class="name" style="color:#6b7488">OUTSIDE THE ZONE</div><div class="chip grey" id="outChip">λ = 0 · no relief here</div>', -148, 15, 352, 'clickable');
+const Lgrid = makeLabel('<div class="chip" id="gridChip">grid import</div>', 0, 40, -210);
+const Lzone = makeLabel('<div class="name" style="color:#3f99a8;font-size:9px;letter-spacing:2px">JURONG PIER CONSTRAINT ZONE · λ = 1 INSIDE</div>', 30, 4, -258);
+const siteLabels = { sub: Lsub, dc: Ldc, h1: Lh1, h2: Lh2, h3: Lh3, h4: Lh4, h5: Lh5,
+  h6: Lh6, h7: Lh7, h8: Lh8, out: Lout };
+// direct refs — CSS2D elements aren't in the document until first label render
+const chipRefs = {
+  sub: Lsub.el.querySelector('#subChip'), dc: Ldc.el.querySelector('#dcChip'),
+  h1: Lh1.el.querySelector('#h1Chip'), h2: Lh2.el.querySelector('#h2Chip'),
+  h3: Lh3.el.querySelector('#h3Chip'), h4: Lh4.el.querySelector('#h4Chip'),
+  h5: Lh5.el.querySelector('#h5Chip'), h6: Lh6.el.querySelector('#h6Chip'),
+  h7: Lh7.el.querySelector('#h7Chip'), h8: Lh8.el.querySelector('#h8Chip'),
+  out: Lout.el.querySelector('#outChip'), grid: Lgrid.el.querySelector('#gridChip')
+};
+
+// ============================== DAY / NIGHT DRIVER ==============================
+const skyKeys = [ // h, horizon, zenith, sunI, hemiI, ambI, fog, night
+  [0,   '#0a1020', '#05070e', 0,   .16, .34, '#090d16', 1],
+  [5,   '#0a1020', '#05070e', 0,   .16, .34, '#090d16', 1],
+  [6.4, '#473a52', '#101830', .3,  .30, .42, '#1a1828', .55],
+  [7.4, '#d8915e', '#33486b', .9,  .50, .52, '#333248', .15],
+  [9,   '#c2d2e2', '#6d89ad', 2.2, .90, .68, '#5a6c84', 0],
+  [13,  '#d3e0ea', '#7e9abc', 2.6, 1.0, .72, '#68798f', 0],
+  [16,  '#cfc9c4', '#68809f', 2.2, .90, .66, '#5d6374', 0],
+  [17.6,'#e8a96b', '#4d6488', 1.35,.68, .58, '#56506a', .05],
+  [18.8,'#ed7a4e', '#283457', .6,  .44, .48, '#332a44', .35],
+  [19.6,'#8a4458', '#121a36', .15, .26, .40, '#1a1730', .75],
+  [20.4,'#2a2240', '#080c18', 0,   .18, .35, '#0d101b', 1],
+  [24,  '#0a1020', '#05070e', 0,   .16, .34, '#090d16', 1]
+];
+const _gNight = new THREE.Color('#0c1018'), _gDay = new THREE.Color('#262d3b'),
+      _rNight = new THREE.Color('#0d1119'), _rDay = new THREE.Color('#1b212d'),
+      _wNight = new THREE.Color('#09141f'), _wDay = new THREE.Color('#2a4054');
+const _ca = new THREE.Color(), _cb = new THREE.Color();
+function lerpHex(a, b, f, tgt){ _ca.set(a); _cb.set(b); tgt.copy(_ca).lerp(_cb, f); return tgt; }
+function applyTimeOfDay(t){
+  let i = 0;
+  while (i < skyKeys.length - 2 && t > skyKeys[i+1][0]) i++;
+  const a = skyKeys[i], b = skyKeys[i+1];
+  const f = THREE.MathUtils.smoothstep((t - a[0]) / (b[0] - a[0] || 1), 0, 1);
+  lerpHex(a[1], b[1], f, skyUni.bot.value);
+  lerpHex(a[2], b[2], f, skyUni.top.value);
+  const night = a[7] + (b[7] - a[7]) * f;
+  skyUni.night.value = night;
+  // sun path: rises 07:00 sets 19:15, arcs over the scene
+  const sf = THREE.MathUtils.clamp((t - 7.0) / (19.25 - 7.0), 0, 1);
+  const az = Math.PI * (1 - sf);            // east → west
+  const el = Math.sin(sf * Math.PI) * 1.15 + .06;
+  const sunPos = new THREE.Vector3(Math.cos(az) * 700, Math.sin(el) * 620, -180 + Math.sin(az) * -120);
+  sun.position.copy(sunPos); sun.target.position.set(0, 0, 0);
+  skyUni.sunDir.value.copy(sunPos).normalize();
+  const sunI = a[3] + (b[3] - a[3]) * f;
+  sun.intensity = sunI * 1.9; sun.castShadow = sunI > .08;
+  // warm at the horizons, white at noon
+  lerpHex('#ff9a5e', '#fff6e8', THREE.MathUtils.clamp(Math.sin(sf * Math.PI), 0, 1), sun.color);
+  skyUni.sunCol.value.copy(sun.color);
+  skyUni.haze.value = sunI * .8;
+  hemi.intensity = a[4] + (b[4] - a[4]) * f;
+  amb.intensity = a[5] + (b[5] - a[5]) * f;
+  moon.intensity = .22 * night;
+  lerpHex(a[6], b[6], f, scene.fog.color);
+  renderer.toneMappingExposure = 1.18 - .1 * night;
+  skyUni.time.value = perfNow() * .001;
+  // surfaces lighten in daylight so noon doesn't look like mud
+  const dayAmt = 1 - night;
+  ground.material.color.copy(_gNight).lerp(_gDay, dayAmt);
+  skirt.material.color.copy(_gNight).lerp(_gDay, dayAmt * .8);
+  roadMat.color.copy(_rNight).lerp(_rDay, dayAmt);
+  water.material.color.copy(_wNight).lerp(_wDay, dayAmt);
+  canal.material.color.copy(_wNight).lerp(_wDay, dayAmt);
+  // substation stage lights at night
+  for (const fl of subFloods) fl.intensity = night * 1.7;
+  // neon sign: always on, hotter after dark
+  for (let i = 0; i < signMats.length; i += 2){
+    signMats[i].opacity = .5 + .38 * night;
+    signMats[i+1].opacity = .05 + .12 * night;
+  }
+  // emissive dimming of windows & street furniture in daylight
+  const glowAmt = THREE.MathUtils.clamp(night * 1.3 - .06, 0, 1);
+  for (const m of relightables){
+    if (!m.material[0]) continue;
+    m.material[0].emissiveIntensity = .8 * glowAmt;
+    m.material[0].color.copy(m.userData.tintN).lerp(m.userData.tintD, dayAmt);
+  }
+  for (const l of lampGlows) l.material.opacity = night > .45 ? .95 : 0;
+  // window lit fraction by hour (people patterns)
+  const lit = t < 5.5 ? .25 : t < 7 ? .35 : t < 9 ? .5 : t < 17 ? .62 : t < 20 ? .8 : t < 23 ? .6 : .35;
+  for (const m of relightables) m.userData.relight(lit);
+  return night;
+}
+function perfNow(){ return performance.now(); }
+
+// ============================== POST ==============================
+const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { samples: 4 });
+const composer = new EffectComposer(renderer, rt);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .55, .65, .86);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ============================== 2D CHART ==============================
+const svg = document.getElementById('chartSvg');
+const CX0 = 26, CX1 = 296, CY0 = 10, CY1 = 126;
+const xOf = h => CX0 + (h / 24) * (CX1 - CX0);
+const yOf = v => CY1 - ((v - 50) / 65) * (CY1 - CY0);   // 50..115 MW range
+function buildChart(){
+  let Upath = '', Mpath = '', shave = '', chg = '';
+  for (let h = 0; h <= 24.001; h += .1){
+    const s = S(h);
+    Upath += (Upath?'L':'M') + `${xOf(h).toFixed(1)},${yOf(s.U).toFixed(1)}`;
+    Mpath += (Mpath?'L':'M') + `${xOf(h).toFixed(1)},${yOf(s.M).toFixed(1)}`;
+  }
+  for (let h = 0; h <= 24.001; h += .1){ const s = S(h); if (s.B > .02 || s.trim > .02) shave += (shave?'L':'M') + `${xOf(h).toFixed(1)},${yOf(s.U).toFixed(1)}`; }
+  for (let h = 24; h >= -0.001; h -= .1){ const s = S(h); if (s.B > .02 || s.trim > .02) shave += `L${xOf(h).toFixed(1)},${yOf(s.M).toFixed(1)}`; }
+  for (let h = 0; h <= 24.001; h += .1){ const s = S(h); if (s.Bc > .02) chg += (chg?'L':'M') + `${xOf(h).toFixed(1)},${yOf(s.M).toFixed(1)}`; }
+  for (let h = 24; h >= -0.001; h -= .1){ const s = S(h); if (s.Bc > .02) chg += `L${xOf(h).toFixed(1)},${yOf(s.M - s.Bc).toFixed(1)}`; }
+  svg.innerHTML = `
+    <rect x="${xOf(WIN0)}" y="${CY0}" width="${(xOf(WIN1)-xOf(WIN0)).toFixed(1)}" height="${CY1-CY0}" fill="rgba(255,178,89,.05)"/>
+    <line x1="${CX0}" y1="${yOf(100)}" x2="${CX1}" y2="${yOf(100)}" stroke="rgba(244,247,255,.55)" stroke-width="1" stroke-dasharray="5 4"/>
+    <text x="${CX0-4}" y="${yOf(100)+3}" fill="#97a0b4" font-size="8.5" font-family="SF Mono,Menlo,monospace" text-anchor="end">N-1</text>
+    <text x="${CX0-4}" y="${yOf(75)+3}" fill="#5b6478" font-size="8.5" font-family="SF Mono,Menlo,monospace" text-anchor="end">75</text>
+    ${shave ? `<path d="${shave}Z" fill="rgba(82,219,239,.20)"/>` : ''}
+    ${chg ? `<path d="${chg}Z" fill="rgba(255,210,155,.14)"/>` : ''}
+    <path d="${Upath}" fill="none" stroke="#ff5a70" stroke-width="1.4" stroke-dasharray="3 3" opacity=".85"/>
+    <path d="${Mpath}" fill="none" stroke="#f4f7ff" stroke-width="1.8"/>
+    ${[0,6,12,18,24].map(h => `<text x="${xOf(h)}" y="${CY1+13}" fill="#5b6478" font-size="8.5" font-family="SF Mono,Menlo,monospace" text-anchor="middle">${String(h).padStart(2,'0')}</text>`).join('')}
+    ${trip.active ? `<text x="${(CX0+CX1)/2}" y="${CY0+8}" fill="#ff5a70" font-size="8.5" font-family="SF Mono,Menlo,monospace" text-anchor="middle">N-1 TRIP — unmanaged, ~8.5 MW would face shedding</text>` : ''}
+    ${noVpp ? `<text x="${(CX0+CX1)/2}" y="${CY0+8}" fill="#ff5a70" font-size="8.5" font-family="SF Mono,Menlo,monospace" text-anchor="middle">limiter curtails ≈ ${track.reduce((a,k)=>a+k.trim/60,0).toFixed(0)} MWh this evening — capacity stranded</text>` : ''}
+    <line id="cursor" x1="0" y1="${CY0}" x2="0" y2="${CY1}" stroke="#f4f7ff" stroke-width="1" opacity=".8"/>
+    <circle id="cursorDot" r="2.6" fill="#f4f7ff"/>`;
+  document.getElementById('chartLegend').innerHTML = `
+    <span><i style="border-color:#ff5a70;border-top-style:dashed"></i>unmanaged</span>
+    <span><i style="border-color:#f4f7ff"></i>with fleet</span>
+    <span><i style="border-color:rgba(82,219,239,.9)"></i>discharge</span>
+    <span><i style="border-color:rgba(255,210,155,.9)"></i>capped recharge</span>`;
+}
+buildChart();
+const tlSvg = document.getElementById('timeline');
+function buildTimeline(){
+  const W = tlSvg.clientWidth || 800, H = 34;
+  tlSvg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const x = h => (h / 24) * W;
+  let cells = '';
+  for (let h = 0; h < 24; h += .25){
+    const s = S(h + .125);
+    let c = 'rgba(255,255,255,.05)';
+    if (s.B > .05) c = 'rgba(82,219,239,.55)';
+    else if (s.Bc > .05) c = 'rgba(255,210,155,.35)';
+    else if (s.U > 96) c = 'rgba(255,178,89,.30)';
+    cells += `<rect x="${x(h).toFixed(1)}" y="13" width="${(W/96 - .8).toFixed(1)}" height="8" rx="1.5" fill="${c}"/>`;
+  }
+  tlSvg.innerHTML = `
+    <rect x="${x(WIN0).toFixed(1)}" y="2" width="${(x(WIN1)-x(WIN0)).toFixed(1)}" height="30" rx="4" fill="rgba(255,178,89,.06)" stroke="rgba(255,178,89,.25)" stroke-width="1"/>
+    ${cells}
+    ${[0,3,6,9,12,15,18,21,24].map(h => `<text x="${(x(h)+2).toFixed(1)}" y="31" fill="#5b6478" font-size="8" font-family="SF Mono,Menlo,monospace">${String(h).padStart(2,'0')}</text>`).join('')}
+    <text x="${x(18.4).toFixed(1)}" y="10" fill="rgba(255,193,120,.9)" font-size="8" font-family="SF Mono,Menlo,monospace" letter-spacing="1">BINDING WINDOW</text>`;
+}
+buildTimeline();
+
+// ============================== NARRATION & STATUS ==============================
+const NARR = [
+  [1.0, 5.9, 'Overnight trough — the fleet refills, capped so relief can never manufacture a new peak.'],
+  [6.2, 9.2, 'Morning. The zone wakes; the substation carries it all with room to spare.'],
+  [9.5, 14.8, 'A long, calm day. The constraint exists for only ~1% of the year’s hours — none of them now.'],
+  [15.0, 15.9, 'Day-ahead forecast says tonight binds. The fleet arms itself — no operator feed required.'],
+  [16.0, 20.2, 'The binding window. A megawatt discharged anywhere behind Jurong Pier counts exactly like a megawatt DayOne doesn’t draw.'],
+  [20.3, 22.3, 'Stand-down. The zone exhales — a few tense hours, then calm again.'],
+  [22.4, 24.0, 'Night. The data centre hums on, flat and steady, well inside the envelope.'],
+  [0.0, 0.99, 'Night. The data centre hums on, flat and steady, well inside the envelope.']
+];
+const TRIP_NARR = 'Transformer lost — and the zone rides through, because the fleet already holds it inside N-1.';
+const narrEl = document.getElementById('narration');
+let curNarr = '';
+function setNarration(t, s){
+  let txt = '';
+  if (noVpp) txt = s.trim > .05
+    ? 'Without the fleet, the limiter cuts DayOne back — twenty megawatts awarded, half of it stranded by five evening hours.'
+    : 'Counterfactual: no distributed fleet. DayOne alone behind the constraint, conditional-firm, no relief.';
+  else if (s.inTrip) txt = TRIP_NARR;
+  else for (const [a, b, str] of NARR) if (t >= a && t <= b){ txt = str; break; }
+  if (txt !== curNarr){
+    curNarr = txt;
+    narrEl.style.opacity = 0;
+    setTimeout(() => { narrEl.textContent = txt; narrEl.style.opacity = .95; }, 600);
+  }
+}
+const chipTxt = document.getElementById('statusTxt'),
+      chipDot = document.querySelector('#statusChip .dot'),
+      headroomEl = document.getElementById('headroom');
+function setStatus(t, s){
+  let label = 'CALM', col = '#9fb4d8';
+  if (noVpp) { label = s.trim > .05 ? 'LIMITER CURTAILING — CAPACITY STRANDED' : 'COUNTERFACTUAL · NO FLEET'; col = s.trim > .05 ? '#ff5a70' : '#97a0b4'; }
+  else if (s.inTrip) { label = 'N-1 CONTINGENCY · RIDING THROUGH'; col = '#ff5a70'; }
+  else if (s.B > .05) { label = 'DISPATCH · HOLDING THE ENVELOPE'; col = '#52dbef'; }
+  else if (t >= WIN0 - .6 && t < WIN0 + .55) { label = 'ARMED · DAY-AHEAD'; col = '#ffb259'; }
+  else if (s.Bc > .05) { label = 'RECHARGE · CAPPED'; col = '#ffd29b'; }
+  chipTxt.textContent = label; chipDot.style.background = col; chipTxt.style.color = col;
+  const hr = ENV - s.M;
+  headroomEl.textContent = `zone net ${s.M.toFixed(1)} / ${ENV} · headroom ${hr >= 0 ? '+' : ''}${hr.toFixed(1)} MW`;
+  headroomEl.style.color = hr < 1.5 ? '#ffc9a0' : '';
+}
+
+// ============================== INFO CARDS ==============================
+function hostStats(id, s){
+  const d = siteNet(id, simT, s);
+  const dir = d.net < -0.02 ? `exporting ${(-d.net).toFixed(2)} MW to the grid` : `importing ${d.net.toFixed(2)} MW`;
+  return `site load&nbsp; ${d.load.toFixed(2)} MW<br/>battery&nbsp;&nbsp; ${d.bat > .02 ? 'discharging ' + d.bat.toFixed(2) + ' MW' : d.chg > .02 ? 'recharging ' + d.chg.toFixed(2) + ' MW' : 'standby'} (cap ${SITES[id].cap} MW)<br/>meter&nbsp;&nbsp;&nbsp; ${dir}`;
+}
+function outB(){ return (simT >= WIN0 && simT <= WIN1 - 1) ? 1.2 : 0; }
+const INFO = {
+  sub: { title:'Jurong Pier 230 kV substation', tag:'THE CONSTRAINT LIVES HERE', tagCol:'amber',
+    body:'The protagonist. Either transformer must be able to carry the whole zone alone — that is N-1 security. The envelope is what the survivor can carry, and it binds for only ~1% of the year: hot weekday evenings. The substation is not full; it is <b>insured</b>.',
+    stats: s => `zone net&nbsp; ${s.M.toFixed(1)} MW<br/>envelope&nbsp; ${ENV} MW (N-1)<br/>binding&nbsp;&nbsp; ~16:00–21:00, peak ~17:00` },
+  dc:  { title:'DayOne · 21 Jalan Buroh', tag:'ANCHOR LOAD — NOT A HUB', tagCol:'amber',
+    body:'Awarded 20 MW under IMDA CFA-I; only ~10 MW is N-1-secure today. It draws flat, day and night, and accepts a conditional-firm connection: a hardware load limiter caps intake if the fleet ever underdelivers. <b>Firm to the grid, conditional only to the load.</b>',
+    stats: s => { const d = siteNet('dc', simT, s); return `drawing&nbsp;&nbsp; ${d.load.toFixed(1)} MW${s.trim > .02 ? ' <span style="color:#ff5a70">(limiter trimming ' + s.trim.toFixed(1) + ')</span>' : ''}<br/>on-site BESS&nbsp; ${d.bat > .02 ? 'discharging ' + d.bat.toFixed(1) + ' MW' : d.chg > .02 ? 'recharging ' + d.chg.toFixed(1) + ' MW' : 'standby'}<br/>net at meter&nbsp; ${d.net.toFixed(1)} MW import`; } },
+  h1:  { title:'Cold-store host', tag:'λ = 1 · BEHIND THE CONSTRAINT', tagCol:'cyan',
+    body:'A neighbour inside the same load zone hosts part of the fleet. By superposition, its discharge during the binding window relieves Jurong Pier exactly as well as DayOne not drawing. The host earns revenue; relief is credited on <b>metered net flow</b>, never nameplate.',
+    stats: s => hostStats('h1', s) },
+  h2:  { title:'Factory host', tag:'λ = 1 · BEHIND THE CONSTRAINT', tagCol:'cyan',
+    body:'Same story, different roof: spare yard space, a grid connection, and the right location. The VPP turns that location into a product.',
+    stats: s => hostStats('h2', s) },
+  h3:  { title:'Logistics host', tag:'λ = 1 · BEHIND THE CONSTRAINT', tagCol:'cyan',
+    body:'Small hosts still count: relief adds linearly. Many small batteries behind one constraint behave as one large one.',
+    stats: s => hostStats('h3', s) },
+  h4:  { title:'Warehouse host', tag:'λ = 1 · BEHIND THE CONSTRAINT', tagCol:'cyan',
+    body:'Spare yard, a grid connection, the right side of the constraint — that is the entire qualification.',
+    stats: s => hostStats('h4', s) },
+  h5:  { title:'Depot host', tag:'λ = 1 · BEHIND THE CONSTRAINT', tagCol:'cyan',
+    body:'Half a megawatt at the edge of the zone. Distance from DayOne is irrelevant; being behind Jurong Pier is everything.',
+    stats: s => hostStats('h5', s) },
+  h6:  { title:'Packaging host', tag:'λ = 1 · BEHIND THE CONSTRAINT', tagCol:'cyan',
+    body:'Daytime load, evening spare capacity — host economics in one roofline.',
+    stats: s => hostStats('h6', s) },
+  h7:  { title:'Foods host', tag:'λ = 1 · BEHIND THE CONSTRAINT', tagCol:'cyan',
+    body:'Process runs flat around the clock; the battery earns its evenings without touching operations.',
+    stats: s => hostStats('h7', s) },
+  h8:  { title:'Chemicals host', tag:'λ = 1 · BEHIND THE CONSTRAINT', tagCol:'cyan',
+    body:'The steadiest load profile in the zone — and the steadiest host revenue. Fleet relief is credited identically wherever it sits behind the constraint.',
+    stats: s => hostStats('h8', s) },
+  out: { title:'The twin across the water', tag:'λ = 0 · OUTSIDE THE ZONE', tagCol:'red',
+    body:'Same battery, same hours, same dispatch — but it sits on the next pier, behind a different substation, on the wrong side of the constraint. Its megawatts never pass through Jurong Pier, so they relieve nothing here and earn nothing here. <b>Location is the product.</b>',
+    stats: () => `discharge&nbsp; ${outB().toFixed(1)} MW (identical duty)<br/>relief at Jurong Pier&nbsp; 0.0 MW<br/>credit&nbsp; none · λ = 0` }
+};
+const infoCard = document.getElementById('infoCard');
+let infoSel = null;
+function showInfo(id){
+  infoSel = id;
+  const d = INFO[id]; if (!d) return;
+  document.getElementById('infoTitle').textContent = d.title;
+  const tag = document.getElementById('infoTag');
+  tag.textContent = d.tag;
+  const colMap = { amber:'var(--amber)', cyan:'var(--cyan)', red:'var(--red)' };
+  tag.style.color = colMap[d.tagCol]; tag.style.border = '1px solid ' + colMap[d.tagCol];
+  tag.style.background = 'rgba(255,255,255,.04)';
+  document.getElementById('infoBody').innerHTML = d.body;
+  infoCard.style.display = 'block';
+  refreshInfo();
+}
+function refreshInfo(){
+  if (!infoSel) return;
+  document.getElementById('infoStats').innerHTML = INFO[infoSel].stats(S(simT));
+}
+document.getElementById('infoClose').onclick = () => { infoCard.style.display = 'none'; infoSel = null; };
+
+// ============================== TIME / CONTROLS ==============================
+let simT = 15.1, speed = 1, playing = true, autoOrbit = true, orbitPause = 0;
+const SPEEDS = [.5, 1, 2, 4], DAY_SECONDS = 72;
+const clockEl = document.getElementById('clock'), tlCursor = document.getElementById('tlCursor');
+const playBtn = document.getElementById('playBtn'), speedBtn = document.getElementById('speedBtn');
+function fmtT(t){
+  const h = Math.floor(t), m = Math.floor((t - h) * 60);
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+}
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? '⏸' : '▶'; };
+speedBtn.onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; speedBtn.textContent = speed + '×'; };
+const orbitBtn = document.getElementById('orbitBtn');
+orbitBtn.onclick = () => { autoOrbit = !autoOrbit; orbitBtn.classList.toggle('active', autoOrbit); };
+orbitBtn.classList.add('active');
+for (const b of document.querySelectorAll('#presets [data-t]'))
+  b.onclick = () => { jumpTo(+b.dataset.t); };
+function jumpTo(t){ simT = t; if (trip.active) endTrip(); }
+const tripBtn = document.getElementById('tripBtn');
+tripBtn.onclick = () => { trip.active ? endTrip() : startTrip(); };
+const cfBtn = document.getElementById('cfBtn');
+cfBtn.onclick = () => {
+  noVpp = !noVpp;
+  if (trip.active) endTrip();
+  buildTrack(); buildChart(); buildTimeline();
+  cfBtn.classList.toggle('cf-on', noVpp);
+  cfBtn.textContent = noVpp ? '◑ restore BYOC' : '◐ without BYOC';
+  tripBtn.style.opacity = noVpp ? .35 : 1;
+  tripBtn.style.pointerEvents = noVpp ? 'none' : 'auto';
+  if (noVpp && (simT < 15.5 || simT > 21)) simT = 17.0;   // jump to where it bites
+};
+function startTrip(){
+  if (noVpp) return;
+  if (simT < 16.2 || simT > 20.2) simT = 17.05;
+  trip.active = true; trip.t0 = Math.max(simT + .08, 16.2); trip.t1 = Math.min(trip.t0 + 1.3, 21.0);
+  buildTrack(); buildChart(); buildTimeline();
+  tripBtn.classList.add('active'); tripBtn.textContent = '⚡ restore';
+  flashT = 1;
+}
+function endTrip(){
+  trip.active = false; buildTrack(); buildChart(); buildTimeline();
+  tripBtn.classList.remove('active'); tripBtn.textContent = '⚡ N-1 trip';
+}
+let flashT = 0;
+const tlWrap = document.getElementById('timelineWrap');
+let scrubbing = false;
+function scrubTo(ev){
+  const r = tlWrap.getBoundingClientRect();
+  simT = Math.min(.9999, Math.max(0, (ev.clientX - r.left) / r.width)) * 24;
+}
+tlWrap.addEventListener('pointerdown', e => { scrubbing = true; scrubTo(e); });
+addEventListener('pointermove', e => scrubbing && scrubTo(e));
+addEventListener('pointerup', () => scrubbing = false);
+addEventListener('keydown', e => {
+  if (e.code === 'Space'){ e.preventDefault(); playBtn.onclick(); }
+  if (e.key === '1') jumpTo(3.5); if (e.key === '2') jumpTo(12); if (e.key === '3') jumpTo(16.8);
+  if (e.key === 't' || e.key === 'T') tripBtn.onclick();
+});
+controls.addEventListener('start', () => { orbitPause = perfNow() + 9000; });
+const aboutModal = document.getElementById('aboutModal');
+document.getElementById('aboutBtn2').onclick = () => aboutModal.style.display = 'flex';
+document.getElementById('aboutClose').onclick = () => aboutModal.style.display = 'none';
+aboutModal.addEventListener('click', e => { if (e.target === aboutModal) aboutModal.style.display = 'none'; });
+for (const [id, l] of Object.entries(siteLabels))
+  l.el.addEventListener('click', () => showInfo(id));
+
+// ============================== YEAR HEATMAP ==============================
+let yearBuilt = false;
+function buildYear(){
+  if (yearBuilt) return; yearBuilt = true;
+  const cv = document.getElementById('yearCanvas'), g = cv.getContext('2d');
+  const colW = 2, rowH = 6;
+  g.fillStyle = '#0a0f18'; g.fillRect(0, 0, 730, 144);
+  const r = mulberry32(2026);
+  let hours = 0, days = 0, maxF = 0, maxD = 0;
+  for (let d = 0; d < 365; d++){
+    const season = .55 + .45 * Math.exp(-((d - 135) ** 2) / (2 * 30 * 30)); // hot season peaks mid-May
+    const wk = (d + 3) % 7 < 5 ? 1 : .82;                                   // weekdays run hotter
+    const daily = .95 + r() * .10;
+    const f = season * wk * daily;
+    if (f > maxF){ maxF = f; maxD = d; }
+    let bound = false;
+    for (let h = 0; h < 24; h++){
+      const u = unmanaged(h + .5) * f;
+      let c;
+      if (u > 100){ c = u > 105 ? '#ff5a70' : '#ffb259'; hours++; bound = true; }
+      else if (u > 93) c = 'rgba(255,178,89,.25)';
+      else c = `rgba(140,170,220,${(.05 + (u / 100) * .11).toFixed(3)})`;
+      g.fillStyle = c; g.fillRect(d * colW, h * rowH, colW, rowH - 1);
+    }
+    if (bound) days++;
+  }
+  g.strokeStyle = 'rgba(244,247,255,.9)'; g.lineWidth = 1;
+  g.strokeRect(maxD * colW - 1.5, .5, colW + 3, 143);
+  document.getElementById('yearStats').innerHTML =
+    `<b style="color:var(--amber)">${hours} hours</b> above the N-1 envelope — <b>${(hours / 8760 * 100).toFixed(1)}%</b> of the year, spread over ${days} hot-season weekday evenings (rows are hours 00→24, columns are days; white outline marks the day you're watching). For the other ${(8760 - hours).toLocaleString()} hours, the substation carries everything comfortably. Synthetic year, same statistics as the claim.`;
+  document.getElementById('yearAxis').innerHTML =
+    ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'].map(m => `<span>${m}</span>`).join('');
+}
+const yearCard = document.getElementById('yearCard');
+document.getElementById('yearBtn').onclick = () => {
+  const show = yearCard.style.display !== 'block';
+  yearCard.style.display = show ? 'block' : 'none';
+  if (show) buildYear();
+};
+document.getElementById('yearClose').onclick = () => yearCard.style.display = 'none';
+
+// ============================== STORY MODE ==============================
+const BEATS = [
+  { hold: 12.0, dur: 6, c0: [235,175,-240,-15,0,110], c1: [205,158,-258,-15,0,110],
+    cap: 'Midday over the Jurong Pier zone. One substation carries it all — with room to spare.' },
+  { t0: 15.05, t1: 15.65, dur: 6, c0: [205,158,-258,-15,0,110], c1: [150,95,-60,40,4,80],
+    cap: 'Day-ahead forecast: tonight binds. Across the zone, the fleet arms itself — public data, no operator feed.' },
+  { t0: 15.9, t1: 16.9, dur: 9, c0: [150,95,-60,40,4,80], c1: [195,70,180,120,6,140],
+    cap: 'The window opens. Hosts ignite, smallest first — each one visibly exporting into the grid.' },
+  { t0: 16.95, t1: 17.3, dur: 7, c0: [195,70,180,120,6,140], c1: [85,60,-80,0,8,-4],
+    cap: 'Peak. Ten megawatts of distributed relief hold the zone at 99% — just inside the N-1 envelope.' },
+  { trip: true, t0: 17.35, t1: 17.95, dur: 9, c0: [85,60,-80,0,8,-4], c1: [62,44,58,0,7,0],
+    cap: 'A transformer trips. The zone rides through — the survivor carries what the fleet already holds inside one transformer’s rating.' },
+  { untrip: true, t0: 18.5, t1: 19.4, dur: 7, c0: [62,44,58,0,7,0], c1: [230,150,-200,-30,0,90],
+    cap: 'Restored. The window burns down through golden hour…' },
+  { t0: 20.2, t1: 21.3, dur: 5, c0: [230,150,-200,-30,0,90], c1: [245,170,-230,-15,0,110],
+    cap: '…and the zone exhales. A few tense hours, done.' },
+  { t0: 3.0, t1: 4.6, dur: 7, c0: [245,170,-230,-15,0,110], c1: [200,140,-260,-60,0,100],
+    cap: 'Overnight the fleet refills in the load trough — capped, so relief can never manufacture a new peak.' },
+  { hold: 11.8, dur: 7, c0: [200,140,-260,-60,0,100], c1: [235,175,-240,-15,0,110],
+    cap: '20 MW awarded. 10 secure today. The other 10 — delivered by the neighbourhood. Bring your own capacity.' }
+];
+let story = null;
+const storyCapEl = document.getElementById('storyCaption');
+const storyExitBtn = document.getElementById('storyExit');
+const bottomBar = document.getElementById('bottomBar');
+function startStory(){
+  if (noVpp) cfBtn.onclick();
+  if (trip.active) endTrip();
+  yearCard.style.display = 'none'; infoCard.style.display = 'none'; infoSel = null;
+  story = { beat: -1, beatStart: 0 };
+  storyCapEl.style.transition = 'none';
+  controls.enabled = false; autoOrbit = false; playing = false;
+  bottomBar.style.opacity = .15; bottomBar.style.pointerEvents = 'none';
+  document.getElementById('fleetCard').style.opacity = .25;
+  narrEl.style.display = 'none';
+  storyExitBtn.style.display = 'block';
+  document.getElementById('storyBtn').textContent = '■ stop';
+  nextBeat();
+}
+function nextBeat(){
+  story.beat++;
+  if (story.beat >= BEATS.length) return endStory();
+  const b = BEATS[story.beat];
+  if (b.trip && !trip.active){ simT = Math.max(16.25, b.t0 - .1); startTrip(); }
+  if (b.untrip && trip.active) endTrip();
+  story.beatStart = perfNow();
+  storyCapEl.textContent = b.cap;   // fade driven from the rAF loop — survives starved compositors
+}
+function endStory(){
+  story = null;
+  controls.enabled = true;
+  controls.target.set(-15, 0, 110);
+  bottomBar.style.opacity = 1; bottomBar.style.pointerEvents = 'auto';
+  document.getElementById('fleetCard').style.opacity = 1;
+  storyCapEl.style.opacity = 0;
+  storyExitBtn.style.display = 'none';
+  narrEl.style.display = '';
+  document.getElementById('storyBtn').textContent = '▶ story';
+  if (trip.active) endTrip();
+  playing = true; autoOrbit = true; playBtn.textContent = '⏸';
+}
+document.getElementById('storyBtn').onclick = () => story ? endStory() : startStory();
+storyExitBtn.onclick = () => endStory();
+addEventListener('keydown', e => { if (e.key === 'Escape' && story) endStory(); });
+const _sv = new THREE.Vector3();
+function storyFrame(now){
+  const b = BEATS[story.beat];
+  const f = Math.min(1, (now - story.beatStart) / (b.dur * 1000));
+  const e = f * f * (3 - 2 * f);
+  const tIn = (now - story.beatStart) / 1000;
+  storyCapEl.style.opacity = Math.min(
+    THREE.MathUtils.smoothstep(tIn, .45, 1.15),
+    1 - THREE.MathUtils.smoothstep(tIn, b.dur - .55, b.dur - .08));
+  simT = b.hold !== undefined ? b.hold : b.t0 + (b.t1 - b.t0) * e;
+  camera.position.set(
+    b.c0[0] + (b.c1[0] - b.c0[0]) * e,
+    b.c0[1] + (b.c1[1] - b.c0[1]) * e,
+    b.c0[2] + (b.c1[2] - b.c0[2]) * e);
+  _sv.set(
+    b.c0[3] + (b.c1[3] - b.c0[3]) * e,
+    b.c0[4] + (b.c1[4] - b.c0[4]) * e,
+    b.c0[5] + (b.c1[5] - b.c0[5]) * e);
+  camera.lookAt(_sv);
+  if (f >= 1) nextBeat();
+}
+
+// ============================== PER-FRAME SCENE STATE ==============================
+let lastRing = -1, lastDanger = null, lastGhost = -1;
+function applySimToScene(t, s, night){
+  const dDC = siteNet('dc', t, s);
+  setFlow(fDC, dDC.net, 'imp');
+  for (const id of HOSTS){
+    const d = siteNet(id, t, s);
+    const f = FEEDER_OF[id];
+    if (d.net < -.02) setFlow(f, -d.net, 'exp');
+    else if (d.chg > .02) setFlow(f, d.net, 'chg');
+    else setFlow(f, d.net, d.net > .02 ? 'imp' : 'off');
+  }
+  setFlow(fGrid, s.M, 'imp');
+  const ob = outB();
+  setFlow(fOut, ob, ob > 0 ? 'exp' : 'off');
+  const armed = t >= WIN0 - .55 && t < WIN0 + .5;
+  for (const b of batteries){
+    const share = b.siteId === 'out' ? ob : alloc(b.siteId, s.B);
+    const chg = b.siteId === 'out' ? 0 : s.Bc * (b.siteId === 'dc' ? .5 : SITES[b.siteId].cap / FLEET_P);
+    const supporting = b.siteId === 'out' ? share > .03 :
+      b.siteId === 'dc' ? share > .03 : siteNet(b.siteId, t, s).net < -.02;
+    for (const st of b.strips){
+      if (share > .03){ st.material.color.copy(C.cyan); st.material.opacity = .95; }
+      else if (chg > .03){ st.material.color.set('#ffd29b'); st.material.opacity = .8; }
+      else if (armed && b.siteId !== 'out'){ st.material.color.copy(C.cyan);
+        st.material.opacity = .25 + .2 * Math.sin(perfNow() * .004); }
+      else { st.material.opacity = night > .4 ? .07 : .03; }
+    }
+    // yard glow when the bank is working
+    if (share > .03){ b.glow.color.copy(C.cyan); b.glow.intensity = 1.6 + share * .5; }
+    else if (chg > .03){ b.glow.color.set('#ffc88a'); b.glow.intensity = 1.0; }
+    else if (armed && b.siteId !== 'out'){ b.glow.color.copy(C.cyan);
+      b.glow.intensity = .35 + .3 * Math.sin(perfNow() * .004); }
+    else b.glow.intensity = 0;
+    // discharge beacon: lit only while genuinely supporting — grey for the λ=0 twin
+    if (supporting){
+      b.beacon.material.color.set(b.siteId === 'out' ? '#7e8898' : '#52dbef');
+      b.beacon.material.opacity = (b.siteId === 'out' ? .18 : .4) + .08 * Math.sin(perfNow() * .0016 + b.phase);
+    } else b.beacon.material.opacity = 0;
+  }
+  const util = s.M / ENV, ghostU = (s.B > .05 || s.trim > .02) ? s.U / ENV : 0;
+  if (Math.abs(util - lastRing) > .004 || s.inTrip !== lastDanger || Math.abs(ghostU - lastGhost) > .004){
+    setRing(util, s.inTrip, ghostU); lastRing = util; lastDanger = s.inTrip; lastGhost = ghostU;
+  }
+  if (ringVal) ringVal.material.opacity = s.B > .05 ? .75 + .25 * Math.sin(perfNow() * .0035) : .9;
+  const tx2 = window.__txfmr[1];
+  if (s.inTrip){ tx2.userData.bodyM.color.set('#171c25'); tx2.userData.hum.intensity = 0; }
+  else { tx2.userData.bodyM.color.set('#2d3642'); tx2.userData.hum.intensity = night * .5; }
+  window.__txfmr[0].userData.hum.intensity = night * .5;
+  if (flashT > 0){
+    flashT -= .04;
+    tx2.userData.hum.intensity = flashT > .55 ? (Math.random() > .5 ? 16 : 2) : 0;
+  }
+  const sc = chipRefs.sub;
+  sc.textContent = s.inTrip ? `N-1 trip — fleet holding ${(s.B + s.trim).toFixed(1)} MW back` :
+    s.B > .05 ? `${(util * 100).toFixed(0)}% — fleet holding ${s.B.toFixed(1)} MW back` :
+    `${(util * 100).toFixed(0)}% of N-1 envelope`;
+  sc.className = 'chip ' + (s.inTrip ? 'red' : s.B > .05 ? 'cyan' : s.M > 96 ? 'amber' : '');
+  const dchip = chipRefs.dc;
+  if (s.trim > .02){ dchip.textContent = `limiter trimming ${s.trim.toFixed(1)} MW`; dchip.className = 'chip red'; }
+  else if (dDC.bat > .05){ dchip.textContent = `BESS covering ${dDC.bat.toFixed(1)} MW on-site`; dchip.className = 'chip cyan'; }
+  else if (dDC.chg > .03){ dchip.textContent = `20 MW + recharging ${dDC.chg.toFixed(1)} MW`; dchip.className = 'chip amber'; }
+  else { dchip.textContent = `${dDC.net.toFixed(0)} MW flat draw`; dchip.className = 'chip'; }
+  for (const id of HOSTS){
+    const d = siteNet(id, t, s), el = chipRefs[id];
+    if (d.net < -.02 && d.bat > .03){ el.textContent = `exporting ${(-d.net).toFixed(1)} MW · λ=1 credited`; el.className = 'chip cyan'; }
+    else if (d.bat > .03){ el.textContent = 'ramping — covering own load first'; el.className = 'chip cyan'; }
+    else if (d.chg > .03){ el.textContent = `recharging ${d.chg.toFixed(1)} MW (capped)`; el.className = 'chip amber'; }
+    else { el.textContent = armed ? 'armed · day-ahead' : 'host site'; el.className = 'chip'; }
+  }
+  chipRefs.out.textContent = ob > 0 ? `discharging ${ob.toFixed(1)} MW · λ=0 · no credit` : 'λ = 0 · no relief here';
+  chipRefs.grid.textContent = `grid import ${s.M.toFixed(0)} MW`;
+  const cam = camera.position;
+  for (const [id, l] of Object.entries(siteLabels)){
+    const p = l.o.position, d = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);
+    let op = d > 760 ? 0 : d > 540 ? (760 - d) / 220 : 1;
+    if (id === 'out') op = Math.max(op, .55);          // the λ=0 lesson stays findable
+    else if (id !== 'sub' && id !== 'dc' && s.B < .05 && s.Bc < .05 && !armed) op *= .55;
+    l.el.style.opacity = op;
+  }
+  const fp = document.getElementById('fleetPow');
+  fp.innerHTML = noVpp ? `— <small>OFFLINE</small>` :
+    s.B > .02 ? `${s.B.toFixed(1)} <small>MW RELIEF</small>` :
+    s.Bc > .02 ? `${s.Bc.toFixed(1)} <small>MW REFILL</small>` : `0.0 <small>MW</small>`;
+  fp.style.color = noVpp ? 'var(--faint)' : s.B > .02 ? 'var(--cyan)' : s.Bc > .02 ? '#ffd29b' : '';
+  document.getElementById('fleetMode').textContent =
+    noVpp ? 'fleet disabled — counterfactual view' :
+    s.B > .02 ? 'DISCHARGING — supporting the substation' :
+    s.Bc > .02 ? 'RECHARGING in the trough — capped' :
+    armed ? 'armed for tonight (day-ahead, public data)' : 'standby';
+  document.getElementById('socFill').style.opacity = noVpp ? .2 : 1;
+  // stranded capacity goes visibly dark on the DayOne facade
+  const dimDC = s.trim > .02 ? Math.max(.18, 1 - s.trim / 11) : 1;
+  if (dcStripMat) dcStripMat.opacity = .92 * dimDC;
+  for (let i = 0; i < signMats.length; i += 2){ signMats[i].opacity *= dimDC; signMats[i+1].opacity *= dimDC; }
+  const socP = s.soc / FLEET_E * 100;
+  document.getElementById('socPct').textContent = socP.toFixed(0) + '%';
+  document.getElementById('socFill').style.width = socP + '%';
+  const cur = document.getElementById('cursor'), dot = document.getElementById('cursorDot');
+  if (cur){ const x = xOf(t); cur.setAttribute('x1', x); cur.setAttribute('x2', x);
+    dot.setAttribute('cx', x); dot.setAttribute('cy', yOf(s.M)); }
+  tlCursor.style.left = (t / 24 * 100) + '%';
+  clockEl.textContent = fmtT(t);
+  setStatus(t, s); setNarration(t, s); refreshInfo();
+}
+
+// ============================== MAIN LOOP ==============================
+let last = perfNow(), frames = 0, introStart = -1, introDone = false;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (reduceMotion){ playing = false; autoOrbit = false; simT = 17.3; playBtn.textContent = '▶'; }
+const _yAxis = new THREE.Vector3(0, 1, 0);
+function frame(){
+  requestAnimationFrame(frame);
+  const now = perfNow(), dt = Math.min((now - last) / 1000, .1); last = now;
+  if (story) storyFrame(now);
+  else if (playing && !scrubbing) simT = (simT + dt * speed * 24 / DAY_SECONDS) % 24;
+  if (!story && trip.active && (simT > trip.t1 + .2 || simT < trip.t0 - 2)) endTrip();
+  const s = S(simT);
+  const night = applyTimeOfDay(simT);
+  applySimToScene(simT, s, night);
+  updateFlowParticles(dt);
+  updateTraffic(dt, night);
+  ship.position.x = -520 + ((now * .008) % 1090);
+  for (const tr of trolleys) tr.trolley.position.x = 4 + Math.sin(now * .00013 + tr.phase) * 17;
+  scene.traverse(o => { if (o.userData.blink !== undefined)
+    o.material.opacity = (Math.sin(now * .002 + o.userData.blink) > .2 ? .85 : .1) * Math.min(1, night * 1.4); });
+  // power-on cascade: substation first, feeders ripple outward, then the words
+  if (introStart >= 0 && !introDone){
+    const el = (now - introStart) / 1000;
+    if (el < 2.6){
+      feeders.forEach((f, i) => {
+        const g = THREE.MathUtils.smoothstep(el, .12 + i * .07, .55 + i * .07);
+        f.tube.material.opacity *= g;
+        for (const L of f.layers) L.m.opacity *= g;
+      });
+      ringBack.material.opacity = .07 * THREE.MathUtils.smoothstep(el, .05, .5);
+      labelRenderer.domElement.style.opacity = THREE.MathUtils.smoothstep(el, 1.5, 2.3);
+    } else {
+      introDone = true;
+      labelRenderer.domElement.style.opacity = 1;
+      ringBack.material.opacity = .07;
+    }
+  }
+  if (!story){
+    if (autoOrbit && now > orbitPause && !reduceMotion){
+      const off = camera.position.clone().sub(controls.target);
+      off.applyAxisAngle(_yAxis, dt * .03);
+      camera.position.copy(controls.target).add(off);
+    }
+    controls.update();
+  }
+  composer.render();
+  labelRenderer.render(scene, camera);
+  if (++frames === 2){ const ld = document.getElementById('loader');
+    if (ld){ ld.style.opacity = 0; setTimeout(() => ld.remove(), 1000); }
+    if (!reduceMotion) introStart = now; else introDone = true;
+  }
+}
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+  labelRenderer.setSize(innerWidth, innerHeight); buildTimeline();
+});
+
+// ---------- harness hooks (offline screenshot rig) ----------
+window.__setTime = (t, pause = true) => { if (pause) playing = false; playBtn.textContent = playing ? '⏸' : '▶'; simT = t; };
+window.__trip = () => { if (!trip.active) startTrip(); };
+window.__untrip = () => { if (trip.active) endTrip(); };
+window.__setCam = (px, py, pz, tx, ty, tz) => { autoOrbit = false; camera.position.set(px, py, pz); controls.target.set(tx, ty, tz); };
+window.__info = showInfo;
+window.__noVpp = v => { if (!!v !== noVpp) cfBtn.onclick(); };
+window.__year = v => { yearCard.style.display = v ? 'block' : 'none'; if (v) buildYear(); };
+window.__storyBeat = i => { if (!story) startStory();
+  story.beat = i - 1; nextBeat(); story.beatStart = perfNow() - BEATS[i].dur * 500; };
+window.__endStory = () => { if (story) endStory(); };
+window.__ready = true;
+frame();
+</script>
+
+
+</body>
+</html>
